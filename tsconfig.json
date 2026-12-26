@@ -9,7 +9,10 @@
     "forceConsistentCasingInFileNames": true,
     "baseUrl": ".",
     "paths": {
-      "@student-care/shared-types": ["packages/shared-types/src/index.ts"]
+      "@student-care/shared-types": ["packages/shared-types/src/index.ts"],
+      "@student-care/design-tokens": ["packages/design-tokens/src/index.ts"],
+      "@student-care/design-tokens/tailwind-preset": ["packages/design-tokens/src/tailwind-preset.ts"],
+      "@student-care/shared-ui": ["packages/shared-ui/src/index.ts"]
     }
   },
   "exclude": ["node_modules", "dist", ".next"]

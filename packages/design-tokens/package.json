@@ -1,0 +1,30 @@
+{
+  "name": "@student-care/design-tokens",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Shared Material Design 3 design tokens and Tailwind preset for Student Care",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./tailwind-preset": {
+      "types": "./dist/tailwind-preset.d.ts",
+      "default": "./dist/tailwind-preset.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "type-check": "tsc --noEmit",
+    "clean": "node -e \"const fs = require('fs'); if(fs.existsSync('dist')) fs.rmSync('dist', { recursive: true });\""
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  }
+}
+

@@ -102,6 +102,8 @@ export interface AuthUserSummary {
 // 4. API Response Contracts
 // ============================================================================
 
+import type { PaginationMeta } from './api';
+
 export interface ApiErrorDetail {
   code: string;
   message: string;
@@ -110,8 +112,10 @@ export interface ApiErrorDetail {
 
 export interface ApiResponse<T = unknown> {
   success: boolean;
+  message?: string;
   data?: T;
   error?: ApiErrorDetail;
+  meta?: PaginationMeta;
   timestamp: string;
 }
 
@@ -162,14 +166,18 @@ export interface AttendanceRecord {
   id: string;
   schoolId: string;
   studentId: string;
+  classroomId?: string;
   date: string; // ISO date 'YYYY-MM-DD'
   status: AttendanceStatus;
   source: AttendanceSource;
   checkInTime?: string;
   checkOutTime?: string;
   lateMinutes?: number;
+  notes?: string;
   markedAt: string;
   markedByUserId?: string;
+  recordedByUserId?: string;
+  recordedAt?: string;
 }
 
 export interface Notice {
@@ -180,3 +188,14 @@ export interface Notice {
   publishedAt: string;
   isActive: boolean;
 }
+
+// ============================================================================
+// 6. Extended Domain & Platform UI Contracts
+// ============================================================================
+
+export * from './api';
+export * from './user';
+export * from './school';
+export * from './academics';
+export * from './notices';
+export * from './platform';
