@@ -21,9 +21,7 @@
   },
   "dependencies": {
     "@student-care/design-tokens": "*",
-    "@student-care/shared-types": "*",
-    "clsx": "^2.1.1",
-    "tailwind-merge": "^2.5.4"
+    "@student-care/shared-types": "*"
   },
   "peerDependencies": {
     "react": "^18.0.0",
