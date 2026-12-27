@@ -4,7 +4,14 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { StatusChip, StatCard, ConfirmationModal } from '@student-care/shared-ui';
+import type { School, SchoolDisplayStatus } from '@student-care/shared-types';
 import { mockSchools } from '@/lib/mock-data/platform-data';
+
+function toDisplayStatus(status?: School['status']): SchoolDisplayStatus {
+    if (status === 'Pending' || status === 'PENDING_PROVISION') return 'Pending';
+    if (status === 'Suspended' || status === 'SUSPENDED' || status === 'ARCHIVED') return 'Suspended';
+    return 'Active';
+}
 
 export default function SchoolDetailsPage() {
     const params = useParams();
@@ -12,11 +19,11 @@ export default function SchoolDetailsPage() {
     const schoolId = params?.id as string;
 
     const school = mockSchools.find((s) => s.id === schoolId);
-    const [currentStatus, setCurrentStatus] = useState<'Active' | 'Pending' | 'Suspended'>(
-        school?.status ?? 'Active'
+    const [currentStatus, setCurrentStatus] = useState<SchoolDisplayStatus>(
+        toDisplayStatus(school?.status)
     );
     const [showStatusModal, setShowStatusModal] = useState(false);
-    const [pendingStatus, setPendingStatus] = useState<'Active' | 'Pending' | 'Suspended'>('Active');
+    const [pendingStatus, setPendingStatus] = useState<SchoolDisplayStatus>('Active');
     const [toastMessage, setToastMessage] = useState<string | null>(null);
 
     if (!school) {

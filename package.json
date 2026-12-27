@@ -10,20 +10,22 @@
   ],
   "scripts": {
     "dev:api": "npm run dev --workspace=@student-care/api",
-    "dev:web": "npm run dev --workspace=@student-care/web",
-    "dev:mobile": "npm run start --workspace=@student-care/mobile",
+    "dev:school": "npm run dev --workspace=@student-care/school-admin",
+    "dev:platform": "npm run dev --workspace=@student-care/platform-admin",
+    "dev:parent": "npm run start --workspace=@student-care/parent-mobile",
     "build:types": "npm run build --workspace=@student-care/shared-types",
     "build:tokens": "npm run build --workspace=@student-care/design-tokens",
     "build:ui": "npm run build --workspace=@student-care/shared-ui",
     "build:api": "npm run build --workspace=@student-care/api",
-    "build:web": "npm run build --workspace=@student-care/web",
-    "build": "npm run build:types && npm run build:tokens && npm run build:ui && npm run build:api && npm run build:web",
+    "build:school": "npm run build --workspace=@student-care/school-admin",
+    "build:platform": "npm run build --workspace=@student-care/platform-admin",
+    "build": "npm run build:types && npm run build:tokens && npm run build:ui && npm run build:api && npm run build:school && npm run build:platform",
     "type-check": "npm run type-check --workspaces --if-present",
     "test": "npm run test --workspace=@student-care/api",
     "lint": "npm run lint --workspaces --if-present",
     "format:check": "prettier --check .",
     "format": "prettier --write .",
-    "clean": "node -e \"const fs = require('fs'); ['packages/shared-types/dist', 'packages/design-tokens/dist', 'packages/shared-ui/dist', 'services/api/dist', 'apps/web/.next'].forEach(p => fs.existsSync(p) && fs.rmSync(p, { recursive: true }));\""
+    "clean": "node -e \"const fs = require('fs'); ['packages/shared-types/dist', 'packages/design-tokens/dist', 'packages/shared-ui/dist', 'services/api/dist', 'apps/school-admin/.next', 'apps/platform-admin/.next'].forEach(p => fs.existsSync(p) && fs.rmSync(p, { recursive: true }));\""
   },
   "devDependencies": {
     "prettier": "^3.4.2",
