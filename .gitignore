@@ -1,5 +1,6 @@
 # Dependencies
 node_modules/
+.pnpm-store/
 .pnp/
 .pnp.js
 
@@ -42,6 +43,7 @@ pnpm-debug.log*
 # System & IDE files
 .DS_Store
 Thumbs.db
+*.tsbuildinfo
 .idea/
 .vscode/*
 !.vscode/settings.json
