@@ -2,9 +2,9 @@ import { z } from 'zod';
 import dotenv from 'dotenv';
 import path from 'path';
 
-// Load .env from project root or current working dir if available
+// Load .env from current working dir or monorepo root if available
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
-dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
+dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
 
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -13,29 +13,30 @@ export const envSchema = z.object({
   DEFAULT_TIMEZONE: z.string().default('Asia/Colombo'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
 
-  // Central Control Database
+  // Primary Supabase / PostgreSQL Connection
+  DATABASE_URL: z.string().optional(),
+  DB_SCHEMA_CONTROL: z
+    .string()
+    .regex(/^[a-z_][a-z0-9_]{0,62}$/, 'DB_SCHEMA_CONTROL must be a valid PostgreSQL identifier')
+    .default('control'),
+  DB_SSL: z.coerce.boolean().default(false),
+  DB_POOL_MAX: z.coerce.number().int().positive().default(15),
+  DB_IDLE_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
+  DB_CONNECTION_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
+
+  // Discrete PostgreSQL parameters (fallback if DATABASE_URL is not supplied)
   CONTROL_DB_HOST: z.string().default('localhost'),
   CONTROL_DB_PORT: z.coerce.number().int().positive().default(5432),
-  CONTROL_DB_NAME: z.string().default('student_care_control'),
+  CONTROL_DB_NAME: z.string().default('postgres'),
   CONTROL_DB_USER: z.string().default('postgres'),
   CONTROL_DB_PASSWORD: z.string().default(''),
   CONTROL_DB_SSL: z.coerce.boolean().default(false),
   CONTROL_DB_POOL_MAX: z.coerce.number().int().positive().default(10),
-  CONTROL_DATABASE_URL: z.string().optional(),
 
-  // Tenant School Database Defaults
-  SCHOOL_DB_HOST_DEFAULT: z.string().default('localhost'),
-  SCHOOL_DB_PORT_DEFAULT: z.coerce.number().int().positive().default(5432),
-  SCHOOL_DB_USER_DEFAULT: z.string().default('postgres'),
-  SCHOOL_DB_PASSWORD_DEFAULT: z.string().default(''),
-  SCHOOL_DB_SSL_DEFAULT: z.coerce.boolean().default(false),
-  SCHOOL_DB_POOL_MAX_PER_TENANT: z.coerce.number().int().positive().default(5),
-  SCHOOL_DB_IDLE_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
-
-  // Allowed CORS Origins
+  // Allowed CORS Origins (Platform Admin :3000, School Admin :3001, Expo :8081)
   ALLOWED_ORIGINS: z
     .string()
-    .default('http://localhost:3000,http://localhost:8081')
+    .default('http://localhost:3000,http://localhost:3001,http://localhost:8081')
     .transform((val) => val.split(',').map((origin) => origin.trim())),
 });
 
