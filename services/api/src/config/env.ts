@@ -33,6 +33,12 @@ export const envSchema = z.object({
   CONTROL_DB_SSL: z.coerce.boolean().default(false),
   CONTROL_DB_POOL_MAX: z.coerce.number().int().positive().default(10),
 
+  // Authentication & JWT Secrets
+  JWT_SECRET: z.string().min(16).default('local-dev-jwt-secret-change-in-env'),
+  JWT_EXPIRES_IN: z.string().default('1d'),
+  REFRESH_TOKEN_SECRET: z.string().min(16).default('local-dev-refresh-secret-change-in-env'),
+  REFRESH_TOKEN_EXPIRES_IN: z.string().default('7d'),
+
   // Allowed CORS Origins (Platform Admin :3000, School Admin :3001, Expo :8081)
   ALLOWED_ORIGINS: z
     .string()
