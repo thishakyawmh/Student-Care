@@ -10,6 +10,7 @@ import schoolSettingsRoutes from './routes/v1/school-settings';
 import staffRoutes from './routes/v1/staff';
 import studentRoutes from './routes/v1/students';
 import guardianRoutes from './routes/v1/guardians';
+import academicsRoutes from './routes/v1/academics';
 
 export function createApp(): Application {
   const app = express();
@@ -32,6 +33,7 @@ export function createApp(): Application {
   app.use('/api/v1/staff', staffRoutes);
   app.use('/api/v1/students', studentRoutes);
   app.use('/api/v1/guardians', guardianRoutes);
+  app.use('/api/v1/academics', academicsRoutes);
 
   // Catch 404
   app.use(notFoundHandler);
