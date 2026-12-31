@@ -77,7 +77,10 @@ export type ActivateAccountInput = z.infer<typeof activateAccountSchema>;
 /**
  * Validates an unknown payload against a Zod schema and throws a structured 400 error on failure.
  */
-export function parseWithSchema<T>(schema: z.ZodType<T>, payload: unknown): T {
+export function parseWithSchema<TOutput, TInput = TOutput>(
+  schema: z.ZodType<TOutput, z.ZodTypeDef, TInput>,
+  payload: unknown
+): TOutput {
   const result = schema.safeParse(payload);
   if (!result.success) {
     const err = new Error('Request validation failed.') as Error & {
