@@ -31,6 +31,7 @@ vi.mock('../middleware/tenant-context', () => ({
 }));
 
 import { app } from '../app';
+import { encryptNic, hashNic } from '../modules/students/nic-crypto.util';
 
 describe('Students Endpoints (/api/v1/students)', () => {
   beforeEach(() => {
@@ -104,5 +105,72 @@ describe('Students Endpoints (/api/v1/students)', () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data.status).toBe('TRANSFERRED');
+  });
+});
+
+describe('Guardians Endpoints (/api/v1/guardians) & NIC Crypto', () => {
+  beforeEach(() => {
+    mockQuery.mockReset();
+  });
+
+  it('hashes and encrypts NIC deterministically/securely', () => {
+    const hash1 = hashNic(' 901234567v ');
+    const hash2 = hashNic('901234567V');
+    expect(hash1).toBe(hash2);
+    expect(hash1).toHaveLength(64);
+
+    const encrypted = encryptNic('901234567V');
+    expect(encrypted.split(':')).toHaveLength(3);
+  });
+
+  it('GET /api/v1/guardians lists guardians', async () => {
+    mockQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          id: 'grd-1',
+          name: 'Sunil Silva',
+          phone: '+94771234567',
+          relation: 'Father',
+          studentName: 'Kasun Silva',
+        },
+      ],
+    });
+
+    const res = await request(app).get('/api/v1/guardians');
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data).toHaveLength(1);
+    expect(res.body.data[0].name).toBe('Sunil Silva');
+  });
+
+  it('POST /api/v1/guardians creates and links a guardian', async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [{ id: '11111111-1111-1111-1111-111111111111' }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: 'grd-2',
+            name: 'Mala Perera',
+            phone: '+94779998877',
+            appLinked: false,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] });
+
+    const res = await request(app)
+      .post('/api/v1/guardians')
+      .send({
+        studentId: '11111111-1111-1111-1111-111111111111',
+        name: 'Mala Perera',
+        phone: '+94779998877',
+        nic: '901234567V',
+        relation: 'Mother',
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.name).toBe('Mala Perera');
+    expect(res.body.data.relation).toBe('Mother');
   });
 });
