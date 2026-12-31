@@ -2,6 +2,7 @@ import express, { Application } from 'express';
 import cors from 'cors';
 import { env } from './config/env';
 import { healthRouter } from './routes/health';
+import { authRouter } from './routes/v1/auth';
 import { notFoundHandler } from './middleware/not-found';
 import { errorHandler } from './middleware/error-handler';
 
@@ -20,6 +21,7 @@ export function createApp(): Application {
 
   // Routes
   app.use('/health', healthRouter);
+  app.use('/api/v1/auth', authRouter);
 
   // Catch 404
   app.use(notFoundHandler);
