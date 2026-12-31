@@ -30,24 +30,15 @@ export interface SchoolRegistryEntry {
   timezone: string; // Default: 'Asia/Colombo'
   status: SchoolStatus;
   serverId?: string;
-  databaseName: string; // Dedicated tenant database name (e.g. 'sc_school_sch_colombo_royal_001')
-  databaseHost?: string;
-  databasePort?: number;
+  schemaName: string; // Dedicated tenant schema name (e.g. 'sc_school_sch_colombo_royal_001')
   provisionedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface SchoolDatabaseConfig {
+export interface SchoolSchemaConfig {
   schoolId: string;
-  host: string;
-  port: number;
-  database: string;
-  user: string;
-  password?: string;
-  ssl: boolean;
-  poolMax?: number;
-  idleTimeoutMillis?: number;
+  schemaName: string;
 }
 
 // ============================================================================
@@ -59,7 +50,7 @@ export type ProvisioningJobStatus =
 
 export type ProvisioningStep =
   | 'JOB_INITIALIZED'
-  | 'DATABASE_CREATION'
+  | 'SCHEMA_CREATION'
   | 'SCHEMA_MIGRATION'
   | 'DEFAULT_DATA_SEEDING'
   | 'INTEGRITY_VERIFICATION'
@@ -69,7 +60,7 @@ export type ProvisioningStep =
 export interface ProvisioningJobSummary {
   id: string;
   schoolId: string;
-  targetDatabaseName: string;
+  targetSchemaName: string;
   status: ProvisioningJobStatus;
   currentStep: ProvisioningStep;
   retryCount: number;
