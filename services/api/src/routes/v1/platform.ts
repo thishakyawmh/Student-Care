@@ -18,6 +18,26 @@ import {
   updateSchoolStatus,
   updateSchoolStatusSchema,
 } from '../../modules/platform/schools.service';
+import {
+  auditLogsQuerySchema,
+  getPlatformSettings,
+  listControlAuditLogs,
+  upsertPlatformSetting,
+  upsertSettingBodySchema,
+} from '../../modules/platform/settings.service';
+import {
+  createPlatformAdmin,
+  createPlatformAdminSchema,
+  listCentralParents,
+  listParentLinkAudits,
+  listPlatformAdmins,
+  parentAuditQuerySchema,
+  parentListQuerySchema,
+  updateCentralParentStatus,
+  updateParentStatusSchema,
+  updatePlatformAdminAccess,
+  updatePlatformAdminAccessSchema,
+} from '../../modules/platform/users.service';
 import { asyncHandler, sendSuccess } from '../../utils/http';
 
 export const platformRouter = Router();
@@ -105,5 +125,97 @@ platformRouter.post(
   asyncHandler(async (req, res) => {
     const job = await rollbackFailedProvisioning(req.params.jobId, req.auth!.sub);
     sendSuccess(res, 200, job, 'Failed provisioning job rolled back.');
+  })
+);
+
+platformRouter.get(
+  '/users',
+  requirePermission('platform:users:read'),
+  asyncHandler(async (_req, res) => {
+    const admins = await listPlatformAdmins();
+    sendSuccess(res, 200, admins);
+  })
+);
+
+platformRouter.post(
+  '/users',
+  requirePermission('platform:users:write'),
+  asyncHandler(async (req, res) => {
+    const input = parseWithSchema(createPlatformAdminSchema, req.body);
+    const created = await createPlatformAdmin(input, req.auth!.sub);
+    sendSuccess(res, 201, created, 'Platform administrator created.');
+  })
+);
+
+platformRouter.patch(
+  '/users/:adminId/access',
+  requirePermission('platform:users:write'),
+  asyncHandler(async (req, res) => {
+    const input = parseWithSchema(updatePlatformAdminAccessSchema, req.body);
+    const updated = await updatePlatformAdminAccess(req.params.adminId, input, req.auth!.sub);
+    sendSuccess(res, 200, updated, 'Administrator permissions updated.');
+  })
+);
+
+platformRouter.get(
+  '/parents/audits',
+  requirePermission('platform:parents:read'),
+  asyncHandler(async (req, res) => {
+    const query = parseWithSchema(parentAuditQuerySchema, req.query);
+    const audits = await listParentLinkAudits(query);
+    sendSuccess(res, 200, audits);
+  })
+);
+
+platformRouter.get(
+  '/parents',
+  requirePermission('platform:parents:read'),
+  asyncHandler(async (req, res) => {
+    const query = parseWithSchema(parentListQuerySchema, req.query);
+    const parents = await listCentralParents(query);
+    sendSuccess(res, 200, parents);
+  })
+);
+
+platformRouter.patch(
+  '/parents/:parentId/status',
+  requirePermission('platform:parents:write'),
+  asyncHandler(async (req, res) => {
+    const input = parseWithSchema(updateParentStatusSchema, req.body);
+    const updated = await updateCentralParentStatus(req.params.parentId, input, req.auth!.sub);
+    sendSuccess(res, 200, updated, 'Parent account status updated.');
+  })
+);
+
+platformRouter.get(
+  '/settings',
+  requirePermission('platform:settings:read'),
+  asyncHandler(async (_req, res) => {
+    const settings = await getPlatformSettings();
+    sendSuccess(res, 200, settings);
+  })
+);
+
+platformRouter.put(
+  '/settings/:settingKey',
+  requirePermission('platform:settings:write'),
+  asyncHandler(async (req, res) => {
+    const body = parseWithSchema(upsertSettingBodySchema, req.body);
+    const updated = await upsertPlatformSetting(
+      req.params.settingKey,
+      body.value,
+      req.auth!.sub
+    );
+    sendSuccess(res, 200, updated, 'Platform setting saved.');
+  })
+);
+
+platformRouter.get(
+  '/audit-logs',
+  requirePermission('platform:audit:read'),
+  asyncHandler(async (req, res) => {
+    const query = parseWithSchema(auditLogsQuerySchema, req.query);
+    const logs = await listControlAuditLogs(query);
+    sendSuccess(res, 200, logs);
   })
 );
