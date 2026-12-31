@@ -617,15 +617,26 @@ function ManageClassesContent() {
                             </div>
                         )}
 
-                        <h1 className={`text-[26px] font-medium text-[#1f1f1f] tracking-tight ${activeDivisionData ? 'mt-3.5' : ''}`}>
-                            {!activeDivisionData
-                                ? 'Manage Classes'
-                                : !activeGradeNum
-                                    ? `${activeDivisionData.name} Division`
-                                    : !activeClassData
-                                        ? `Grade ${formatGrade(activeGradeNum)} Classes`
-                                        : `Class ${activeClassData.name}`}
-                        </h1>
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <h1 className={`text-[26px] font-medium text-[#1f1f1f] tracking-tight ${activeDivisionData ? 'mt-3.5' : ''}`}>
+                                {!activeDivisionData
+                                    ? 'Manage Classes'
+                                    : !activeGradeNum
+                                        ? `${activeDivisionData.name} Division`
+                                        : !activeClassData
+                                            ? `Grade ${formatGrade(activeGradeNum)} Classes`
+                                            : `Class ${activeClassData.name}`}
+                            </h1>
+                            {activeDivisionData && activeGradeNum && !activeClassData && (
+                                <Link
+                                    href={`/assessments?grade=${activeGradeNum}`}
+                                    className="mt-3.5 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#1a73e8] text-white text-sm font-medium hover:bg-[#1557b0] transition-colors shadow-sm"
+                                >
+                                    <span>Assessments</span>
+                                    <span>→</span>
+                                </Link>
+                            )}
+                        </div>
                     </div>
                 </div>
             </div>

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { DataTable, Column, ConfirmationModal, InputField } from '@student-care/shared-ui';
 import {
     mockAssessments,
@@ -10,6 +11,8 @@ import {
 } from '@/lib/mock-data/school-data';
 
 export default function AssessmentsPage() {
+    const searchParams = useSearchParams();
+    const gradeParam = searchParams.get('grade');
     const [assessments, setAssessments] = useState<AssessmentRecord[]>(mockAssessments);
     const [selectedTerm, setSelectedTerm] = useState('Term 1');
     const [selectedAssessment, setSelectedAssessment] = useState<AssessmentRecord | null>(null);
@@ -25,9 +28,14 @@ export default function AssessmentsPage() {
     const [newGrade, setNewGrade] = useState('Grade 4');
     const [newMaxMarks, setNewMaxMarks] = useState(100);
 
-    const filteredAssessments = assessments.filter(
-        (a) => a.term === selectedTerm
-    );
+    const filteredAssessments = assessments.filter((a) => {
+        if (a.term !== selectedTerm) return false;
+        if (gradeParam) {
+            const normalized = `Grade ${gradeParam.padStart(2, '0')}`;
+            return a.grade === normalized || a.grade === `Grade ${Number(gradeParam)}`;
+        }
+        return true;
+    });
 
     const openMarkEntry = (assessment: AssessmentRecord) => {
         setSelectedAssessment(assessment);
