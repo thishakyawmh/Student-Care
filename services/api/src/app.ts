@@ -7,6 +7,7 @@ import { platformRouter } from './routes/v1/platform';
 import { notFoundHandler } from './middleware/not-found';
 import { errorHandler } from './middleware/error-handler';
 import schoolSettingsRoutes from './routes/v1/school-settings';
+import staffRoutes from './routes/v1/staff';
 
 export function createApp(): Application {
   const app = express();
@@ -26,6 +27,7 @@ export function createApp(): Application {
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1/platform', platformRouter);
   app.use('/api/v1/school-settings', schoolSettingsRoutes);
+  app.use('/api/v1/staff', staffRoutes);
 
   // Catch 404
   app.use(notFoundHandler);
