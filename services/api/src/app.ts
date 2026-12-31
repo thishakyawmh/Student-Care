@@ -8,6 +8,7 @@ import { notFoundHandler } from './middleware/not-found';
 import { errorHandler } from './middleware/error-handler';
 import schoolSettingsRoutes from './routes/v1/school-settings';
 import staffRoutes from './routes/v1/staff';
+import studentRoutes from './routes/v1/students';
 
 export function createApp(): Application {
   const app = express();
@@ -28,6 +29,7 @@ export function createApp(): Application {
   app.use('/api/v1/platform', platformRouter);
   app.use('/api/v1/school-settings', schoolSettingsRoutes);
   app.use('/api/v1/staff', staffRoutes);
+  app.use('/api/v1/students', studentRoutes);
 
   // Catch 404
   app.use(notFoundHandler);
