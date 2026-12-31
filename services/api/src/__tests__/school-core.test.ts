@@ -87,3 +87,69 @@ describe('School Settings Endpoints (/api/v1/school-settings)', () => {
     expect(res.body.data.autoPushEnabled).toBe(false);
   });
 });
+
+describe('Staff Directory Endpoints (/api/v1/staff)', () => {
+  beforeEach(() => {
+    mockQuery.mockReset();
+  });
+
+  it('GET /api/v1/staff lists staff members', async () => {
+    mockQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          id: 'stf-1',
+          name: 'Nimali Fernando',
+          email: 'nimali@school.lk',
+          role: 'Class Teacher',
+          status: 'ACTIVE',
+          subjects: ['Mathematics'],
+        },
+      ],
+    });
+
+    const res = await request(app).get('/api/v1/staff');
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data).toHaveLength(1);
+    expect(res.body.data[0].name).toBe('Nimali Fernando');
+  });
+
+  it('POST /api/v1/staff creates a new staff member', async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [] }) // duplicate check
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: 'stf-2',
+            name: 'Kamal Perera',
+            email: 'kamal@school.lk',
+            role: 'Subject Teacher',
+            status: 'ACTIVE',
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] }); // subject insert
+
+    const res = await request(app)
+      .post('/api/v1/staff')
+      .send({
+        name: 'Kamal Perera',
+        email: 'kamal@school.lk',
+        role: 'Subject Teacher',
+        subjects: ['Science'],
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.name).toBe('Kamal Perera');
+  });
+
+  it('DELETE /api/v1/staff/:id deletes a staff member', async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [{ id: 'stf-2' }] });
+
+    const res = await request(app).delete('/api/v1/staff/stf-2');
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.deleted).toBe(true);
+  });
+});
