@@ -152,4 +152,36 @@ describe('Staff Directory Endpoints (/api/v1/staff)', () => {
     expect(res.body.success).toBe(true);
     expect(res.body.data.deleted).toBe(true);
   });
+
+  it('PATCH /api/v1/staff/:id/role updates another staff member role', async () => {
+    mockQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          id: 'stf-2',
+          name: 'Kamal Perera',
+          email: 'kamal@school.lk',
+          role: 'Section Head',
+          status: 'ACTIVE',
+        },
+      ],
+    });
+
+    const res = await request(app)
+      .patch('/api/v1/staff/stf-2/role')
+      .send({ role: 'Section Head' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.role).toBe('Section Head');
+  });
+
+  it('PATCH /api/v1/staff/:id/role blocks self-role modification', async () => {
+    const res = await request(app)
+      .patch('/api/v1/staff/staff-1/role')
+      .send({ role: 'Section Head' });
+
+    expect(res.status).toBe(403);
+    expect(res.body.success).toBe(false);
+    expect(res.body.error.code).toBe('SELF_ROLE_MODIFICATION_FORBIDDEN');
+  });
 });
