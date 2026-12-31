@@ -6,6 +6,7 @@ import { parseWithSchema } from '../../modules/auth/auth.schema';
 import {
   createStaffSchema,
   listStaffQuerySchema,
+  updateStaffRoleSchema,
   updateStaffSchema,
 } from '../../modules/school-core/staff.schema';
 import {
@@ -13,6 +14,7 @@ import {
   deleteStaff,
   listStaff,
   updateStaff,
+  updateStaffRole,
 } from '../../modules/school-core/staff.service';
 import { asyncHandler, sendSuccess } from '../../utils/http';
 
@@ -43,6 +45,15 @@ router.patch(
   asyncHandler(async (req, res) => {
     const input = parseWithSchema(updateStaffSchema, req.body);
     const updated = await updateStaff(req, String(req.params.id), input);
+    sendSuccess(res, 200, updated);
+  })
+);
+
+router.patch(
+  '/:id/role',
+  asyncHandler(async (req, res) => {
+    const input = parseWithSchema(updateStaffRoleSchema, req.body);
+    const updated = await updateStaffRole(req, String(req.params.id), input);
     sendSuccess(res, 200, updated);
   })
 );
