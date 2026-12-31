@@ -55,7 +55,7 @@ interface ControlSchoolLookupRow {
   status: SchoolStatus;
 }
 
-interface TenantUserRow {
+export interface TenantUserRow {
   id: string;
   email: string;
   full_name: string;
@@ -246,7 +246,7 @@ async function resolveActiveSchool(input: {
   return school;
 }
 
-async function loadTenantRbac(
+export async function loadTenantRbac(
   client: PoolClient,
   user: TenantUserRow
 ): Promise<{ user: TenantUserRow; primaryRole: string; permissions: string[] }> {

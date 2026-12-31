@@ -2,6 +2,7 @@ import { NextFunction, Request, Response, Router } from 'express';
 import type { ApiResponse } from '@student-care/shared-types';
 import { authenticate } from '../../middleware/authenticate';
 import {
+  activateAccountSchema,
   logoutSchema,
   parentLoginSchema,
   parentRegisterSchema,
@@ -10,6 +11,7 @@ import {
   refreshTokenSchema,
   schoolLoginSchema,
 } from '../../modules/auth/auth.schema';
+import { activateInvitedAdmin } from '../../modules/auth/activation.service';
 import {
   loginParent,
   loginPlatformAdmin,
@@ -90,6 +92,18 @@ authRouter.post(
     const input = parseWithSchema(logoutSchema, req.body ?? {});
     await logoutSession(input.refreshToken);
     sendSuccess(res, 200, { loggedOut: true }, 'Session revoked.');
+  })
+);
+
+authRouter.post(
+  '/activate',
+  asyncHandler(async (req, res) => {
+    const input = parseWithSchema(activateAccountSchema, req.body);
+    const session = await activateInvitedAdmin(input, {
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent'),
+    });
+    sendSuccess(res, 200, session, 'Administrator account activated.');
   })
 );
 
