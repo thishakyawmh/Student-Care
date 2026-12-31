@@ -1,8 +1,8 @@
-# ADR 001: Separate PostgreSQL Database per School Tenant
+# ADR 001: Separate PostgreSQL Schema per School Tenant (Revised for Supabase)
 
 ## Status
 
-Accepted
+Superseded by Schema-per-School Decision (Supabase `postgres` DB with `control` + `sc_school_<id>` schemas)
 
 ## Context
 
@@ -16,7 +16,10 @@ We evaluated three potential multi-tenancy models:
 
 ## Decision
 
-We have selected **Separate Database per School (Database-per-tenant)** as the foundational operational architecture.
+Initially designed as Separate Database per School, the active operational decision is **Separate PostgreSQL Schema per School (`sc_school_<school_id>`)** within a single managed **Supabase** PostgreSQL database (`postgres`), coordinated via a dedicated **`control` schema** and transaction-scoped `SET LOCAL search_path` routing in `DatabaseRoutingManager`.
+
+> [!NOTE]
+> All school tables (`sc_school_<id>`) and registry tables (`control`) live outside `public` so Supabase's public PostgREST Data API does not expose tenant data directly.
 
 ## Consequences & Rationale
 

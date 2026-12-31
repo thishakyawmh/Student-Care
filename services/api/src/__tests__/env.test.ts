@@ -8,7 +8,9 @@ describe('Environment Variable Validation', () => {
     expect(config.NODE_ENV).toBe('development');
     expect(config.PORT).toBe(4000);
     expect(config.DEFAULT_TIMEZONE).toBe('Asia/Colombo');
+    expect(config.DB_SCHEMA_CONTROL).toBe('control');
     expect(config.ALLOWED_ORIGINS).toContain('http://localhost:3000');
+    expect(config.ALLOWED_ORIGINS).toContain('http://localhost:3001');
   });
 
   it('should accept custom valid configurations', () => {
@@ -16,11 +18,15 @@ describe('Environment Variable Validation', () => {
       NODE_ENV: 'test',
       PORT: '5050',
       DEFAULT_TIMEZONE: 'Asia/Colombo',
+      DATABASE_URL: 'postgresql://postgres.ref:pass@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres',
+      DB_SSL: 'true',
       ALLOWED_ORIGINS: 'http://example.com,https://school.studentcare.lk',
     });
 
     expect(config.NODE_ENV).toBe('test');
     expect(config.PORT).toBe(5050);
+    expect(config.DB_SSL).toBe(true);
+    expect(config.DATABASE_URL).toContain('supabase.com');
     expect(config.ALLOWED_ORIGINS).toEqual(['http://example.com', 'https://school.studentcare.lk']);
   });
 

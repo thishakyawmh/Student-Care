@@ -1,8 +1,8 @@
-# ADR 003: Selection of Azure Database for PostgreSQL Flexible Server
+# ADR 003: Selection of PostgreSQL Hosting (Updated: Supabase for Active Phase)
 
 ## Status
 
-Accepted
+Amended — **Supabase** selected for current development & Schema-per-School deployment (Azure Flexible Server retained as future enterprise scale-out target)
 
 ## Context
 
