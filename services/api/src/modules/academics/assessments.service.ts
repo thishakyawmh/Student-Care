@@ -9,9 +9,10 @@ export const GRADE_LETTERS = ['A', 'B', 'C', 'S', 'F'] as const;
 export const createAssessmentSchema = z.object({
   academicYearId: z.string().uuid(),
   gradeId: z.string().uuid(),
+  classStreamId: z.string().uuid().optional(),
   title: z.string().trim().min(2).max(150),
   term: z.enum(ASSESSMENT_TERMS),
-  subject: z.string().trim().min(2).max(100),
+  subject: z.string().trim().min(2).max(100).optional().default('All Subjects'),
   maxMarks: z.number().positive().max(1000).optional().default(100),
 });
 
@@ -70,24 +71,39 @@ export async function listAssessments(req: Request, term?: string) {
 
 export async function createAssessment(req: Request, input: CreateAssessmentInput) {
   return withRequestTenant(req, async (client) => {
-    const inserted = await client.query(
-      `INSERT INTO assessments (academic_year_id, grade_id, title, term, subject, max_marks, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       RETURNING id, academic_year_id AS "academicYearId", grade_id AS "gradeId",
-                 title, term, subject, max_marks::float AS "maxMarks",
-                 published, created_at AS "createdAt"`,
-      [
-        input.academicYearId,
-        input.gradeId,
-        input.title,
-        input.term,
-        input.subject,
-        input.maxMarks,
-        req.auth?.sub ?? null,
-      ]
+    const classesRes = await client.query<{ id: string }>(
+      `SELECT id FROM class_streams
+       WHERE grade_id = $1 AND academic_year_id = $2 AND status = 'ACTIVE'`,
+      [input.gradeId, input.academicYearId]
     );
 
-    return inserted.rows[0];
+    const targetClassIds =
+      classesRes.rows.length > 0 ? classesRes.rows.map((r) => r.id) : [null];
+
+    const created = [];
+    for (const classStreamId of targetClassIds) {
+      const inserted = await client.query(
+        `INSERT INTO assessments (academic_year_id, grade_id, class_stream_id, title, term, subject, max_marks, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id, academic_year_id AS "academicYearId", grade_id AS "gradeId",
+                   class_stream_id AS "classStreamId",
+                   title, term, subject, max_marks::float AS "maxMarks",
+                   published, created_at AS "createdAt"`,
+        [
+          input.academicYearId,
+          input.gradeId,
+          classStreamId,
+          input.title,
+          input.term,
+          input.subject,
+          input.maxMarks,
+          req.auth?.sub ?? null,
+        ]
+      );
+      created.push(inserted.rows[0]);
+    }
+
+    return created.length === 1 ? created[0] : created;
   });
 }
 

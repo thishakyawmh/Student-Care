@@ -1,20 +1,90 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { apiRequest } from '@/lib/api-client';
 import { DataTable, Column, ConfirmationModal, InputField } from '@student-care/shared-ui';
 import {
     mockAssessments,
+    mockClassStreams,
     mockStudentMarks,
     AssessmentRecord,
     StudentExamMark,
 } from '@/lib/mock-data/school-data';
 
-export default function AssessmentsPage() {
+function AssessmentsContent() {
     const searchParams = useSearchParams();
     const gradeParam = searchParams.get('grade');
-    const [assessments, setAssessments] = useState<AssessmentRecord[]>(mockAssessments);
+    const [classStreams, setClassStreams] = useState(mockClassStreams);
     const [selectedTerm, setSelectedTerm] = useState('Term 1');
+
+    const activeGradeNum = gradeParam ? Number(gradeParam) : null;
+    const gradeMatchedStreams = activeGradeNum
+        ? classStreams.filter(
+              (c) => Number(c.grade.replace(/\D/g, '')) === activeGradeNum
+          )
+        : classStreams;
+
+    const effectiveStreams =
+        gradeMatchedStreams.length > 0
+            ? gradeMatchedStreams
+            : activeGradeNum
+              ? ['A', 'B', 'C'].map((sec) => ({
+                    id: `g${activeGradeNum}-${sec.toLowerCase()}`,
+                    grade: `Grade ${activeGradeNum}`,
+                    section: sec,
+                    room: `Room ${activeGradeNum}0${sec.charCodeAt(0) - 64}`,
+                    classTeacher: '',
+                    totalStudents: 0,
+                    presentToday: 0,
+                    attendanceRate: 0,
+                }))
+              : classStreams;
+
+    const defaultClassAssessments: AssessmentRecord[] = effectiveStreams.map((cls, idx) => {
+        const gradeNum = Number(cls.grade.replace(/\D/g, ''));
+        const sec = cls.section.replace(/^\d+/, '');
+        return {
+            id: cls.id,
+            title: `${selectedTerm} — Class ${gradeNum} - ${sec}`,
+            term: selectedTerm as 'Term 1' | 'Term 2' | 'Term 3',
+            academicYear: 2026,
+            grade: `Grade ${gradeNum}`,
+            subject: '',
+            maxMarks: 100,
+            published: false,
+            averageScore: 0,
+            submissionProgress: idx === 0 ? 100 : 0,
+        };
+    });
+
+    const [assessments, setAssessments] = useState<AssessmentRecord[]>(defaultClassAssessments);
+
+    useEffect(() => {
+        setAssessments(defaultClassAssessments);
+        apiRequest<AssessmentRecord[]>(`/api/v1/assessments?term=${encodeURIComponent(selectedTerm)}`)
+            .then((data) => {
+                if (Array.isArray(data) && data.length > 0) {
+                    setAssessments(data);
+                }
+            })
+            .catch(() => {
+                // Keep grade-scoped class assessments when API is offline
+            });
+    }, [selectedTerm, gradeParam]);
+
+    useEffect(() => {
+        apiRequest<typeof mockClassStreams>('/api/v1/academics/classes')
+            .then((data) => {
+                if (Array.isArray(data) && data.length > 0) {
+                    setClassStreams(data);
+                }
+            })
+            .catch(() => {
+                // Keep mock data when API is offline
+            });
+    }, []);
     const [selectedAssessment, setSelectedAssessment] = useState<AssessmentRecord | null>(null);
     const [editingMarks, setEditingMarks] = useState<StudentExamMark[]>([]);
     const [showMarkEntryModal, setShowMarkEntryModal] = useState(false);
@@ -23,9 +93,18 @@ export default function AssessmentsPage() {
     const [toastMessage, setToastMessage] = useState<string | null>(null);
 
     // New assessment form
+    const gradeFilteredClasses = gradeParam
+        ? classStreams.filter(
+              (c) => Number(c.grade.replace(/\D/g, '')) === Number(gradeParam)
+          )
+        : classStreams;
+    const availableClasses =
+        gradeFilteredClasses.length > 0 ? gradeFilteredClasses : classStreams;
     const [newTitle, setNewTitle] = useState('');
+    const [newTerm, setNewTerm] = useState('Term 1');
     const [newSubject, setNewSubject] = useState('Mathematics');
-    const [newGrade, setNewGrade] = useState('Grade 4');
+    const [newClass, setNewClass] = useState(availableClasses[0]?.id ?? '');
+    const [newGrade, setNewGrade] = useState(gradeParam ? `Grade ${Number(gradeParam)}` : 'Grade 4');
     const [newMaxMarks, setNewMaxMarks] = useState(100);
 
     const filteredAssessments = assessments.filter((a) => {
@@ -93,39 +172,42 @@ export default function AssessmentsPage() {
         e.preventDefault();
         if (!newTitle.trim()) return;
 
-        const newAsm: AssessmentRecord = {
-            id: `asm-${Date.now()}`,
-            title: newTitle.trim(),
-            term: selectedTerm as AssessmentRecord['term'],
-            academicYear: 2026,
-            grade: newGrade,
-            subject: newSubject,
-            maxMarks: newMaxMarks,
-            published: false,
-            averageScore: 0,
-            submissionProgress: 0,
-        };
+        const createdRows: AssessmentRecord[] = effectiveStreams.map((cls) => {
+            const gradeNum = Number(cls.grade.replace(/\D/g, ''));
+            const sec = cls.section.replace(/^\d+/, '');
+            return {
+                id: `asm-${cls.id}-${Date.now()}`,
+                title: `${newTitle.trim()} — Class ${gradeNum} - ${sec}`,
+                term: newTerm as AssessmentRecord['term'],
+                academicYear: 2026,
+                grade: `Grade ${gradeNum}`,
+                subject: '',
+                maxMarks: newMaxMarks,
+                published: false,
+                averageScore: 0,
+                submissionProgress: 0,
+            };
+        });
 
-        setAssessments([newAsm, ...assessments]);
+        setAssessments([...createdRows, ...assessments]);
+        setSelectedTerm(newTerm);
         setShowCreateModal(false);
         setNewTitle('');
-        setToastMessage(`Assessment "${newAsm.title}" created. Ready for mark entry.`);
+        setToastMessage(
+            `Assessment "${newTitle.trim()}" created for ${createdRows.length} classes.`
+        );
         setTimeout(() => setToastMessage(null), 3000);
     };
 
     const columns: Column<AssessmentRecord>[] = [
         {
             key: 'title',
-            header: 'Assessment & Subject',
+            header: 'Assessment & Class',
             render: (a) => (
                 <div className="flex flex-col">
                     <span className="font-medium text-sm text-[#1f1f1f]">{a.title}</span>
                     <div className="flex items-center gap-2 text-xs text-[#444746]">
-                        <span className="text-[#0b57d0] font-medium">{a.grade}</span>
-                        <span>•</span>
-                        <span>{a.subject}</span>
-                        <span>•</span>
-                        <span>Max Marks: {a.maxMarks}</span>
+                        <span className="text-[#0b57d0] font-medium">{a.term}</span>
                     </div>
                 </div>
             ),
@@ -171,18 +253,24 @@ export default function AssessmentsPage() {
             align: 'right',
             render: (a) => (
                 <div className="flex items-center justify-end gap-2">
-                    <button
-                        onClick={() => openMarkEntry(a)}
+                    <Link
+                        href={`/assessments/${a.id}/marks`}
                         className="px-3.5 py-1 text-xs font-medium text-[#0b57d0] bg-[#d3e3fd] hover:bg-[#c2d7fa] rounded-full transition-colors"
                     >
                         Enter Marks
-                    </button>
+                    </Link>
                     {!a.published && (
                         <button
+                            type="button"
+                            disabled={a.submissionProgress < 100}
                             onClick={() => handlePublish(a)}
-                            className="px-3.5 py-1 text-xs font-medium text-white bg-[#137333] hover:bg-[#0f5132] rounded-full transition-colors shadow-none"
+                            className={`px-3.5 py-1 text-xs font-medium rounded-full transition-colors shadow-none ${
+                                a.submissionProgress >= 100
+                                    ? 'text-white bg-[#137333] hover:bg-[#0f5132]'
+                                    : 'text-[#5f6368] bg-[#f1f3f4] cursor-not-allowed'
+                            }`}
                         >
-                            Publish →
+                            {a.submissionProgress >= 100 ? 'Publish →' : 'Pending'}
                         </button>
                     )}
                 </div>
@@ -261,6 +349,20 @@ export default function AssessmentsPage() {
                                 <p className="text-xs text-[#444746]">
                                     {selectedAssessment.grade} • Max Score: {selectedAssessment.maxMarks} • Grading Scale: A(75+), B(65+), C(50+), S(35+), F(&lt;35)
                                 </p>
+                                <div className="mt-2 flex items-center gap-2">
+                                    <label className="text-xs font-medium text-[#444746]">Subject:</label>
+                                    <select
+                                        value={newSubject}
+                                        onChange={(e) => setNewSubject(e.target.value)}
+                                        className="px-3 py-1 text-xs bg-white border border-[#e2e7ee] rounded-lg text-[#1f1f1f] focus:outline-none focus:border-[#0b57d0]"
+                                    >
+                                        <option value="Mathematics">Mathematics</option>
+                                        <option value="Science">Science</option>
+                                        <option value="English">English</option>
+                                        <option value="Sinhala">Sinhala</option>
+                                        <option value="Buddhism">Buddhism</option>
+                                    </select>
+                                </div>
                             </div>
                             <button
                                 onClick={() => setShowMarkEntryModal(false)}
@@ -357,35 +459,17 @@ export default function AssessmentsPage() {
                                 placeholder="e.g., Mid-Term Science Evaluation"
                             />
 
-                            <div className="grid grid-cols-2 gap-3">
-                                <div className="flex flex-col gap-1.5">
-                                    <label className="text-xs font-medium text-[#444746]">Subject</label>
-                                    <select
-                                        value={newSubject}
-                                        onChange={(e) => setNewSubject(e.target.value)}
-                                        className="px-3.5 py-2 text-xs bg-white border border-[#e2e7ee] rounded-lg text-[#1f1f1f] focus:outline-none focus:border-[#0b57d0] focus:ring-2 focus:ring-[#0b57d0]/20"
-                                    >
-                                        <option value="Mathematics">Mathematics</option>
-                                        <option value="Science">Science</option>
-                                        <option value="English">English</option>
-                                        <option value="Sinhala">Sinhala</option>
-                                        <option value="Buddhism">Buddhism</option>
-                                    </select>
-                                </div>
-
-                                <div className="flex flex-col gap-1.5">
-                                    <label className="text-xs font-medium text-[#444746]">Grade</label>
-                                    <select
-                                        value={newGrade}
-                                        onChange={(e) => setNewGrade(e.target.value)}
-                                        className="px-3.5 py-2 text-xs bg-white border border-[#e2e7ee] rounded-lg text-[#1f1f1f] focus:outline-none focus:border-[#0b57d0] focus:ring-2 focus:ring-[#0b57d0]/20"
-                                    >
-                                        <option value="Grade 4">Grade 4</option>
-                                        <option value="Grade 7">Grade 7</option>
-                                        <option value="Grade 10">Grade 10</option>
-                                        <option value="Grade 12">Grade 12</option>
-                                    </select>
-                                </div>
+                            <div className="flex flex-col gap-1.5">
+                                <label className="text-xs font-medium text-[#444746]">Term</label>
+                                <select
+                                    value={newTerm}
+                                    onChange={(e) => setNewTerm(e.target.value)}
+                                    className="px-3.5 py-2 text-xs bg-white border border-[#e2e7ee] rounded-lg text-[#1f1f1f] focus:outline-none focus:border-[#0b57d0] focus:ring-2 focus:ring-[#0b57d0]/20"
+                                >
+                                    <option value="Term 1">Term 1</option>
+                                    <option value="Term 2">Term 2</option>
+                                    <option value="Term 3">Term 3</option>
+                                </select>
                             </div>
 
                             <div className="pt-4 border-t border-[#e2e7ee] flex items-center justify-end gap-2.5">
@@ -422,3 +506,11 @@ export default function AssessmentsPage() {
     );
 }
 
+
+export default function AssessmentsPage() {
+    return (
+        <Suspense fallback={<div className="p-6 text-xs text-[#5f6368]">Loading assessments...</div>}>
+            <AssessmentsContent />
+        </Suspense>
+    );
+}
