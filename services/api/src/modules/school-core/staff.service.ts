@@ -1,7 +1,12 @@
 import type { Request } from 'express';
 import { withRequestTenant } from '../../middleware/tenant-context';
 import { createHttpError } from '../../utils/http';
-import type { CreateStaffInput, ListStaffQuery, UpdateStaffInput } from './staff.schema';
+import type {
+  CreateStaffInput,
+  ListStaffQuery,
+  UpdateStaffInput,
+  UpdateStaffRoleInput,
+} from './staff.schema';
 
 export async function listStaff(req: Request, query: ListStaffQuery) {
   return withRequestTenant(req, async (client) => {
@@ -146,5 +151,36 @@ export async function deleteStaff(req: Request, staffId: string) {
     }
 
     return { id: staffId, deleted: true };
+  });
+}
+
+export async function updateStaffRole(
+  req: Request,
+  staffId: string,
+  input: UpdateStaffRoleInput
+) {
+  if (req.auth?.sub === staffId) {
+    throw createHttpError(
+      403,
+      'SELF_ROLE_MODIFICATION_FORBIDDEN',
+      'Staff members cannot modify their own role'
+    );
+  }
+
+  return withRequestTenant(req, async (client) => {
+    const updated = await client.query(
+      `UPDATE staff
+       SET role = $1, updated_at = NOW()
+       WHERE id = $2
+       RETURNING id, name, email, phone, designation, role, status,
+                 created_at AS "createdAt", updated_at AS "updatedAt"`,
+      [input.role, staffId]
+    );
+
+    if (updated.rows.length === 0) {
+      throw createHttpError(404, 'STAFF_NOT_FOUND', 'Staff member not found');
+    }
+
+    return updated.rows[0];
   });
 }

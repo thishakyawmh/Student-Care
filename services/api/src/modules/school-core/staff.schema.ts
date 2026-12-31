@@ -35,6 +35,11 @@ export const updateStaffSchema = z.object({
   subjects: z.array(z.string().trim().min(1)).optional(),
 });
 
+export const updateStaffRoleSchema = z.object({
+  role: z.enum(STAFF_ROLES),
+});
+
 export type ListStaffQuery = z.infer<typeof listStaffQuerySchema>;
 export type CreateStaffInput = z.infer<typeof createStaffSchema>;
 export type UpdateStaffInput = z.infer<typeof updateStaffSchema>;
+export type UpdateStaffRoleInput = z.infer<typeof updateStaffRoleSchema>;
