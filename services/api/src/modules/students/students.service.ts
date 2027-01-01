@@ -3,6 +3,7 @@ import { withRequestTenant } from '../../middleware/tenant-context';
 import { createHttpError } from '../../utils/http';
 import type {
   CreateStudentInput,
+  EnrolStudentInput,
   ListStudentsQuery,
   UpdateStudentInput,
 } from './students.schema';
@@ -142,6 +143,40 @@ export async function updateStudent(
         input.status ?? null,
         studentId,
       ]
+    );
+
+    if (updated.rows.length === 0) {
+      throw createHttpError(404, 'STUDENT_NOT_FOUND', 'Student not found');
+    }
+
+    return updated.rows[0];
+  });
+}
+
+export async function enrolStudent(
+  req: Request,
+  studentId: string,
+  input: EnrolStudentInput
+) {
+  return withRequestTenant(req, async (client) => {
+    const classCheck = await client.query(
+      'SELECT id FROM class_streams WHERE id = $1',
+      [input.classStreamId]
+    );
+    if (classCheck.rows.length === 0) {
+      throw createHttpError(404, 'CLASS_NOT_FOUND', 'Class stream not found');
+    }
+
+    const updated = await client.query(
+      `UPDATE students
+       SET class_stream_id = $1,
+           roll_no = COALESCE($2, roll_no),
+           updated_at = NOW()
+       WHERE id = $3
+       RETURNING id, admission_no AS "admissionNo", name,
+                 class_stream_id AS "classStreamId", roll_no AS "rollNo",
+                 status, updated_at AS "updatedAt"`,
+      [input.classStreamId, input.rollNo ?? null, studentId]
     );
 
     if (updated.rows.length === 0) {

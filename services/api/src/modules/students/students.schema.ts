@@ -31,6 +31,12 @@ export const updateStudentSchema = z.object({
   status: z.enum(STUDENT_STATUSES).optional(),
 });
 
+export const enrolStudentSchema = z.object({
+  classStreamId: z.string().uuid(),
+  rollNo: z.string().trim().max(20).optional(),
+});
+
 export type ListStudentsQuery = z.infer<typeof listStudentsQuerySchema>;
 export type CreateStudentInput = z.infer<typeof createStudentSchema>;
 export type UpdateStudentInput = z.infer<typeof updateStudentSchema>;
+export type EnrolStudentInput = z.infer<typeof enrolStudentSchema>;
