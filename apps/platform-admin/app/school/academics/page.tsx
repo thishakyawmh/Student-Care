@@ -634,6 +634,48 @@ function ManageClassesContent() {
                                     <span>→</span>
                                 </Link>
                             )}
+                            {activeDivisionData && activeGradeNum && !activeClassData && (
+                                <button
+                                    type="button"
+                                    onClick={async () => {
+                                        const token =
+                                            typeof window !== 'undefined'
+                                                ? localStorage.getItem('accessToken')
+                                                : null;
+                                        const apiBase =
+                                            process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+                                        try {
+                                            const res = await fetch(`${apiBase}/api/v1/students/promote`, {
+                                                method: 'POST',
+                                                credentials: 'include',
+                                                headers: {
+                                                    'Content-Type': 'application/json',
+                                                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                                                },
+                                                body: JSON.stringify({
+                                                    sourceClassStreamId: '00000000-0000-0000-0000-000000000001',
+                                                    targetAcademicYearId: '00000000-0000-0000-0000-000000000002',
+                                                    targetClassStreamId: '00000000-0000-0000-0000-000000000003',
+                                                }),
+                                            });
+                                            const json = await res.json();
+                                            if (!res.ok || !json.success) {
+                                                throw new Error(json?.error?.message || 'Bulk promotion failed');
+                                            }
+                                            alert(`Bulk promotion completed for Grade ${formatGrade(activeGradeNum)}!`);
+                                        } catch (err) {
+                                            alert(
+                                                err instanceof Error
+                                                    ? err.message
+                                                    : 'Bulk promotion failed'
+                                            );
+                                        }
+                                    }}
+                                    className="mt-3.5 ml-auto inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#137333] text-white text-sm font-medium hover:bg-[#0f5132] transition-colors shadow-sm"
+                                >
+                                    <span>Perform Bulk Promotion</span>
+                                </button>
+                            )}
                         </div>
                     </div>
                 </div>
