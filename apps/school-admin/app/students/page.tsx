@@ -10,6 +10,7 @@ export default function StudentsDirectoryPage() {
     const [students, setStudents] = useState<StudentRecord[]>(mockStudents);
     const [search, setSearch] = useState('');
     const [selectedGrade, setSelectedGrade] = useState('ALL');
+    const [divisionFilter, setDivisionFilter] = useState<'ALL' | 'PRIMARY' | 'SECONDARY' | 'TERTIARY'>('ALL');
     const [showAddModal, setShowAddModal] = useState(false);
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 8;
@@ -160,11 +161,20 @@ export default function StudentsDirectoryPage() {
             ),
         },
         {
+            key: 'grade',
+            header: 'Grade',
+            render: (stu) => (
+                <span className="text-xs font-medium text-[#1f1f1f]">
+                    {Number(stu.grade.replace(/\D/g, '')) || stu.grade}
+                </span>
+            ),
+        },
+        {
             key: 'section',
-            header: 'Grade & Stream',
+            header: 'Class',
             render: (stu) => (
                 <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-[#d3e3fd] text-[#041e49]">
-                    {stu.section}
+                    {stu.section.replace(/^\d+/, '') || stu.section}
                 </span>
             ),
         },
@@ -272,23 +282,55 @@ export default function StudentsDirectoryPage() {
                     </svg>
                 </div>
 
-                <div className="flex items-center gap-2 w-full md:w-auto">
-                    <span className="text-xs font-medium text-[#444746]">Grade:</span>
-                    {['ALL', 'Grade 04', 'Grade 07', 'Grade 10', 'Grade 12'].map((g) => (
+                <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                    <span className="text-xs font-medium text-[#444746]">Division:</span>
+                    {(
+                        [
+                            { id: 'ALL', label: 'All' },
+                            { id: 'PRIMARY', label: 'Primary' },
+                            { id: 'SECONDARY', label: 'Secondary' },
+                            { id: 'TERTIARY', label: 'Tertiary' },
+                        ] as const
+                    ).map((div) => (
                         <button
-                            key={g}
+                            key={div.id}
                             onClick={() => {
-                                setSelectedGrade(g);
+                                setDivisionFilter(div.id);
+                                setSelectedGrade('ALL');
                                 setCurrentPage(1);
                             }}
-                            className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${selectedGrade === g
+                            className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${
+                                divisionFilter === div.id
                                     ? 'bg-[#0b57d0] text-white shadow-none'
                                     : 'bg-[#f0f4f9] text-[#444746] hover:bg-[#d3e3fd] hover:text-[#0b57d0]'
-                                }`}
+                            }`}
                         >
-                            {g === 'ALL' ? 'All Grades' : g}
+                            {div.label}
                         </button>
                     ))}
+
+                    <select
+                        value={selectedGrade}
+                        onChange={(e) => {
+                            setSelectedGrade(e.target.value);
+                            setCurrentPage(1);
+                        }}
+                        className="ml-1 px-3.5 py-1 text-xs font-medium bg-white border border-[#e2e7ee] rounded-full text-[#1f1f1f] focus:outline-none focus:border-[#0b57d0] focus:ring-2 focus:ring-[#0b57d0]/20"
+                    >
+                        <option value="ALL">All Grades</option>
+                        {(divisionFilter === 'PRIMARY'
+                            ? [1, 2, 3, 4, 5]
+                            : divisionFilter === 'SECONDARY'
+                              ? [6, 7, 8, 9, 10, 11]
+                              : divisionFilter === 'TERTIARY'
+                                ? [12, 13]
+                                : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+                        ).map((lvl) => (
+                            <option key={lvl} value={`Grade ${String(lvl).padStart(2, '0')}`}>
+                                Grade {lvl}
+                            </option>
+                        ))}
+                    </select>
                 </div>
             </div>
 

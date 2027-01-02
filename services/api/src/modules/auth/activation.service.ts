@@ -23,6 +23,7 @@ export interface AdminInvitationPayload {
 interface InvitationJobRow {
   job_id: string;
   school_id: string;
+  school_code: string;
   school_name: string;
   school_status: SchoolStatus;
   step_payload: {
@@ -73,6 +74,7 @@ export async function activateInvitedAdmin(
     const res = await client.query<InvitationJobRow>(
       `SELECT pj.id AS job_id,
               pj.school_id,
+              s.code AS school_code,
               s.name AS school_name,
               s.status AS school_status,
               pj.step_payload
@@ -232,6 +234,7 @@ export async function activateInvitedAdmin(
       role: tenantRbac.primaryRole,
       realm: 'SCHOOL',
       schoolId: row.school_id,
+      schoolCode: row.school_code,
       schoolName: row.school_name,
       permissions: tenantRbac.permissions,
     },

@@ -102,6 +102,23 @@ function ManageClassesContent() {
     const [localDivision, setLocalDivision] = useState<string | null>(null);
     const [localGrade, setLocalGrade] = useState<number | null>(null);
     const [localClass, setLocalClass] = useState<string | null>(null);
+    const [apiClasses, setApiClasses] = useState<Array<{ gradeName: string; studentCount: number }>>([]);
+
+    useEffect(() => {
+        const token = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
+        const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+        fetch(`${base}/api/v1/academics/classes`, {
+            credentials: 'include',
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+        })
+            .then((r) => r.json())
+            .then((json) => {
+                if (json?.success && Array.isArray(json.data)) {
+                    setApiClasses(json.data);
+                }
+            })
+            .catch(() => {});
+    }, []);
 
     // Classroom data management state
     const [classDataByGrade, setClassDataByGrade] = useState<Record<number, ClassroomItem[]>>({});
@@ -617,8 +634,16 @@ function ManageClassesContent() {
 
                                 <div className="pt-4 mt-6 border-t border-[#eff3f8] flex items-center justify-between text-xs">
                                     <div className="text-[#444746]">
-                                        <strong className="text-[#1f1f1f] font-medium">{classCount} Classes</strong> •{' '}
-                                        {classCount * 40} Students
+                                        <strong className="text-[#1f1f1f] font-medium">
+                                            {apiClasses.filter((c) => Number(String(c.gradeName).replace(/\D/g, '')) === grade).length || classCount} Classes
+                                        </strong>{' '}
+                                        •{' '}
+                                        {apiClasses.filter((c) => Number(String(c.gradeName).replace(/\D/g, '')) === grade).length > 0
+                                            ? apiClasses
+                                                  .filter((c) => Number(String(c.gradeName).replace(/\D/g, '')) === grade)
+                                                  .reduce((sum, c) => sum + Number(c.studentCount || 0), 0)
+                                            : classCount * 40}{' '}
+                                        Students
                                     </div>
                                     <span className="text-xs font-medium text-[#041e49] bg-[#d3e3fd]/60 group-hover:bg-[#d3e3fd] px-3 py-1 rounded-full flex items-center gap-1 transition-colors">
                                         <span>Manage Classes</span>

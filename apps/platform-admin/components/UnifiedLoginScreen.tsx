@@ -130,9 +130,7 @@ export function UnifiedLoginScreen({ portal = null }: UnifiedLoginScreenProps) {
       <div className="flex-1 h-screen overflow-hidden flex flex-col justify-center items-center px-8 sm:px-14 bg-white">
         <div className="w-full max-w-md space-y-7">
           <div className="space-y-2.5">
-            <div className="w-14 h-14 rounded-2xl bg-white border border-[#e2e7ee] flex items-center justify-center p-1.5 shadow-sm">
-              <img src="/logo.png" alt="Student Care" className="w-full h-full object-contain" />
-            </div>
+            <img src="/logo.png" alt="Student Care" className="w-16 h-16 object-contain" />
             <h1 className="text-3xl font-semibold text-[#1f1f1f] tracking-tight pt-1">
               {portal === 'admin'
                 ? 'Platform Admin Login'

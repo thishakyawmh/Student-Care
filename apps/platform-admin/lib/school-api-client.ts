@@ -12,6 +12,7 @@ export interface SchoolAuthUser {
   role: string;
   realm: 'SCHOOL' | 'PLATFORM' | 'PARENT';
   schoolId?: string;
+  schoolCode?: string;
   schoolName?: string;
   permissions: string[];
 }

@@ -161,9 +161,11 @@ export const PlatformAdminShell: React.FC<PlatformAdminShellProps> = ({ children
           {/* Brand header */}
           <div className="h-[72px] px-4 flex items-center justify-between flex-shrink-0">
             <Link href="/" className="flex items-center gap-3 overflow-hidden group">
-              <div className="w-10 h-10 rounded-2xl bg-white border border-[#e2e7ee] flex items-center justify-center p-1 shadow-sm group-hover:border-[#c2d7fa] transition-colors flex-shrink-0">
-                <img src="/logo.png" alt="Student Care" className="w-full h-full object-contain" />
-              </div>
+              <img
+                src="/logo.png"
+                alt="Student Care"
+                className="w-11 h-11 object-contain flex-shrink-0 transition-transform group-hover:scale-105"
+              />
               {!isCollapsed && (
                 <div className="flex flex-col truncate">
                   <span className="font-medium text-sm text-[#1f1f1f] leading-tight truncate">

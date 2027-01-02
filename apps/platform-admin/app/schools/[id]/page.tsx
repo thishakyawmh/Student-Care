@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { StatusChip, StatCard, ConfirmationModal, InputField } from '@student-care/shared-ui';
 import { BackButton } from '@/components/BackButton';
+import { PasswordField } from '@/components/PasswordField';
 import type { School, SchoolDisplayStatus } from '@student-care/shared-types';
 import {
     getPlatformToken,
@@ -12,7 +13,6 @@ import {
     platformApiRequest,
     RawPlatformSchool,
 } from '@/lib/api-client';
-import { generateStrongPassword } from '@/lib/password-utils';
 
 interface PrimaryAdminInfo {
     email: string;
@@ -40,7 +40,6 @@ export default function SchoolDetailsPage() {
     const [showPasswordModal, setShowPasswordModal] = useState(false);
     const [adminEmailInput, setAdminEmailInput] = useState('');
     const [newPasswordInput, setNewPasswordInput] = useState('');
-    const [showNewPassword, setShowNewPassword] = useState(false);
     const [passwordError, setPasswordError] = useState('');
     const [isSavingPassword, setIsSavingPassword] = useState(false);
     const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -132,7 +131,6 @@ export default function SchoolDetailsPage() {
         setAdminEmailInput(primaryAdmin?.email || school?.contactEmail || '');
         setNewPasswordInput('');
         setPasswordError('');
-        setShowNewPassword(false);
         setShowPasswordModal(true);
     };
 
@@ -389,45 +387,16 @@ export default function SchoolDetailsPage() {
                                 value={adminEmailInput}
                                 onChange={(e) => setAdminEmailInput(e.target.value)}
                                 placeholder="admin@school.edu.lk"
+                                autoComplete="off"
                             />
 
-                            <div className="space-y-1.5">
-                                <div className="flex items-center justify-between gap-2">
-                                    <label
-                                        htmlFor="reset-school-password"
-                                        className="text-xs font-medium text-[#1f1f1f]"
-                                    >
-                                        New Password *
-                                    </label>
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setNewPasswordInput(generateStrongPassword());
-                                            setShowNewPassword(true);
-                                        }}
-                                        className="px-3 py-1 rounded-full bg-[#f0f4f9] hover:bg-[#d3e3fd] border border-[#e2e7ee] hover:border-[#c2d7fa] text-[11px] font-medium text-[#0b57d0] transition-colors"
-                                    >
-                                        Suggest Strong Password
-                                    </button>
-                                </div>
-                                <div className="relative">
-                                    <input
-                                        id="reset-school-password"
-                                        type={showNewPassword ? 'text' : 'password'}
-                                        value={newPasswordInput}
-                                        onChange={(e) => setNewPasswordInput(e.target.value)}
-                                        placeholder="Minimum 8 characters"
-                                        className="w-full h-11 pl-3.5 pr-16 bg-white border border-[#c4c7c5] rounded-xl text-sm text-[#1f1f1f] placeholder-[#747775] focus:border-[#0b57d0] focus:ring-2 focus:ring-[#0b57d0]/15 focus:outline-none"
-                                    />
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowNewPassword((prev) => !prev)}
-                                        className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-[#444746] hover:text-[#0b57d0]"
-                                    >
-                                        {showNewPassword ? 'Hide' : 'Show'}
-                                    </button>
-                                </div>
-                            </div>
+                            <PasswordField
+                                id="reset-school-password"
+                                label="New Password *"
+                                value={newPasswordInput}
+                                onChange={setNewPasswordInput}
+                                placeholder="Minimum 8 characters"
+                            />
 
                             <div className="flex items-center justify-end gap-2.5 pt-2">
                                 <button
@@ -455,8 +424,8 @@ export default function SchoolDetailsPage() {
                 isOpen={showStatusModal}
                 title={`Confirm School Status Change to ${pendingStatus}`}
                 description={`Are you sure you want to change the operational status of ${school.name} to "${pendingStatus}"? ${pendingStatus === 'Suspended'
-                        ? 'This will immediately lock school staff login and alert the regional education office.'
-                        : 'This will restore full portal privileges and enable student notifications.'
+                    ? 'This will immediately lock school staff login and alert the regional education office.'
+                    : 'This will restore full portal privileges and enable student notifications.'
                     }`}
                 confirmLabel={`Yes, Set to ${pendingStatus}`}
                 cancelLabel="Cancel"

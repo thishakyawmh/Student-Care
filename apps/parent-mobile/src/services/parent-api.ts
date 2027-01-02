@@ -109,17 +109,85 @@ export async function loginParentAccount(
 }
 
 export async function registerParentAccount(params: {
-  fullName: string;
+  firstName: string;
+  lastName: string;
   email: string;
   phoneNumber?: string;
   password: string;
-}): Promise<ParentSession> {
-  const session = await parentApiRequest<ParentSession>('/api/v1/auth/parent/register', {
+}): Promise<
+  ParentSession & {
+    requiresEmailVerification?: boolean;
+    devVerificationCode?: string;
+  }
+> {
+  return parentApiRequest<
+    ParentSession & {
+      requiresEmailVerification?: boolean;
+      devVerificationCode?: string;
+    }
+  >('/api/v1/auth/parent/register', {
     method: 'POST',
-    body: JSON.stringify(params),
+    body: JSON.stringify({
+      firstName: params.firstName.trim(),
+      lastName: params.lastName.trim(),
+      fullName: `${params.firstName.trim()} ${params.lastName.trim()}`.trim(),
+      email: params.email.trim(),
+      phoneNumber: params.phoneNumber?.trim() || undefined,
+      password: params.password,
+    }),
   });
-  activeSession = session;
-  return session;
+}
+
+export async function verifyParentEmailCode(
+  email: string,
+  code: string
+): Promise<{ verified: boolean; email: string }> {
+  return parentApiRequest<{ verified: boolean; email: string }>(
+    '/api/v1/auth/parent/verify-email',
+    {
+      method: 'POST',
+      body: JSON.stringify({ email: email.trim(), code: code.trim() }),
+    }
+  );
+}
+
+export async function resendParentVerificationCode(
+  email: string
+): Promise<{ sent: boolean; devVerificationCode?: string }> {
+  return parentApiRequest<{ sent: boolean; devVerificationCode?: string }>(
+    '/api/v1/auth/parent/resend-code',
+    {
+      method: 'POST',
+      body: JSON.stringify({ email: email.trim() }),
+    }
+  );
+}
+
+export async function requestParentPasswordReset(
+  email: string
+): Promise<{ sent: boolean; devResetCode?: string }> {
+  return parentApiRequest<{ sent: boolean; devResetCode?: string }>(
+    '/api/v1/auth/parent/forgot-password',
+    {
+      method: 'POST',
+      body: JSON.stringify({ email: email.trim() }),
+    }
+  );
+}
+
+export async function confirmParentPasswordReset(params: {
+  email: string;
+  code: string;
+  newPassword: string;
+}): Promise<{ reset: boolean }> {
+  return parentApiRequest<{ reset: boolean }>('/api/v1/auth/parent/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: params.email.trim(),
+      code: params.code.trim(),
+      newPassword: params.newPassword,
+    }),
+  });
 }
 
 export async function logoutParentAccount(): Promise<void> {
