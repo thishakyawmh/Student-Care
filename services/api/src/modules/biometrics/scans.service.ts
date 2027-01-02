@@ -1,14 +1,11 @@
+import crypto from 'crypto';
 import type { Request } from 'express';
+import type { PoolClient } from 'pg';
+import { env } from '../../config/env';
 import { withRequestTenant } from '../../middleware/tenant-context';
 import { createHttpError } from '../../utils/http';
-import type { IngestScansInput, ListScansQuery } from './scans.schema';
-import type { PoolClient } from 'pg';
-
-interface DeviceRow {
-    id: string;
-    device_code: string;
-    location_label: string;
-}
+import { dispatchGateScanNotifications } from '../notifications/push-dispatcher.service';
+import type { IngestScansInput, ListScansQuery, SimulateScanInput } from './scans.schema';
 
 interface AttendanceSettingsRow {
     school_day_start: string;
@@ -20,6 +17,8 @@ interface AttendanceSettingsRow {
 
 interface StudentLookupRow {
     id: string;
+    name: string;
+    admission_no: string;
 }
 
 interface ScanInsertResult {
@@ -28,39 +27,59 @@ interface ScanInsertResult {
     anomaly_flag: string | null;
 }
 
+interface ProcessedAttendanceOutcome {
+    attendanceStatus: 'PRESENT' | 'LATE';
+    lateMinutes: number;
+    totalMinutesPresent: number;
+}
+
 function timeToMinutes(timeStr: string): number {
     const [hh, mm] = timeStr.split(':').map(Number);
     return hh * 60 + mm;
 }
 
-function dateToLocalMinutes(date: Date): number {
-    return date.getHours() * 60 + date.getMinutes();
+function getColomboDateString(date: Date): string {
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: env.DEFAULT_TIMEZONE || 'Asia/Colombo',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    }).format(date);
+}
+
+function dateToColomboMinutes(date: Date): number {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: env.DEFAULT_TIMEZONE || 'Asia/Colombo',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+    }).formatToParts(date);
+    const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? date.getHours());
+    const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? date.getMinutes());
+    return hour * 60 + minute;
 }
 
 /**
- * Resolves the active student by fingerprint template id.
- * In this schema the student's UUID is expected to be supplied either
- * directly (studentId) or resolved externally via the device bridge.
+ * Resolves the active student by UUID or fingerprint template/admission fallback.
  */
-async function resolveStudentId(
+async function resolveStudent(
     client: PoolClient,
     studentId: string | undefined,
     fingerprintTemplateId: string
-): Promise<string | null> {
+): Promise<StudentLookupRow | null> {
     if (studentId) {
         const res = await client.query<StudentLookupRow>(
-            'SELECT id FROM students WHERE id = $1 LIMIT 1',
+            'SELECT id, name, admission_no FROM students WHERE id = $1 LIMIT 1',
             [studentId]
         );
-        return res.rows[0]?.id ?? null;
+        return res.rows[0] ?? null;
     }
 
-    // Fallback: try matching admission_no against the template id
     const res = await client.query<StudentLookupRow>(
-        'SELECT id FROM students WHERE admission_no = $1 LIMIT 1',
+        'SELECT id, name, admission_no FROM students WHERE admission_no = $1 LIMIT 1',
         [fingerprintTemplateId]
     );
-    return res.rows[0]?.id ?? null;
+    return res.rows[0] ?? null;
 }
 
 /**
@@ -105,7 +124,7 @@ function evaluateAnomaly(params: {
         return 'UNKNOWN_FINGERPRINT';
     }
 
-    const scanMinutes = dateToLocalMinutes(scannedAt);
+    const scanMinutes = dateToColomboMinutes(scannedAt);
     const windowStart = timeToMinutes(settings.attendance_window_start);
     const windowEnd = timeToMinutes(settings.attendance_window_end);
 
@@ -122,6 +141,132 @@ function evaluateAnomaly(params: {
 }
 
 /**
+ * Updates `daily_attendance` and queues tenant-level guardian push records for a processed scan.
+ */
+async function applyScanToAttendanceAndQueue(
+    client: PoolClient,
+    params: {
+        student: StudentLookupRow;
+        scanId: string;
+        scanDirection: 'IN' | 'OUT';
+        scannedAt: Date;
+        settings: AttendanceSettingsRow;
+        deviceLabel: string;
+    }
+): Promise<ProcessedAttendanceOutcome> {
+    const { student, scanId, scanDirection, scannedAt, settings, deviceLabel } = params;
+    const attendanceDate = getColomboDateString(scannedAt);
+    const scanMinutes = dateToColomboMinutes(scannedAt);
+    const dayStartMinutes = timeToMinutes(settings.school_day_start);
+    const cutoffMinutes = dayStartMinutes + (settings.late_threshold_minutes || 0);
+    const computedLateMinutes =
+        scanDirection === 'IN' ? Math.max(0, scanMinutes - cutoffMinutes) : 0;
+    const arrivalStatus: 'PRESENT' | 'LATE' = computedLateMinutes > 0 ? 'LATE' : 'PRESENT';
+
+    let finalStatus: 'PRESENT' | 'LATE' = arrivalStatus;
+    let finalLateMinutes = computedLateMinutes;
+    let totalMinutesPresent = 0;
+
+    if (scanDirection === 'IN') {
+        const upserted = await client.query<{
+            status: string;
+            late_minutes: number;
+            total_minutes_present: number;
+        }>(
+            `INSERT INTO daily_attendance (
+               student_id, attendance_date, status, source, first_in_at, late_minutes, total_minutes_present
+             ) VALUES ($1, $2, $3::attendance_status_enum, 'BIOMETRIC', $4, $5, 0)
+             ON CONFLICT (student_id, attendance_date)
+             DO UPDATE SET
+               first_in_at = COALESCE(LEAST(daily_attendance.first_in_at, EXCLUDED.first_in_at), EXCLUDED.first_in_at),
+               status = CASE
+                 WHEN daily_attendance.status IN ('ABSENT', 'PRESENT', 'LATE') THEN EXCLUDED.status
+                 ELSE daily_attendance.status
+               END,
+               late_minutes = CASE
+                 WHEN daily_attendance.first_in_at IS NULL OR EXCLUDED.first_in_at <= daily_attendance.first_in_at
+                   THEN EXCLUDED.late_minutes
+                 ELSE daily_attendance.late_minutes
+               END,
+               updated_at = CURRENT_TIMESTAMP
+             RETURNING status::text AS status, late_minutes, total_minutes_present`,
+            [student.id, attendanceDate, arrivalStatus, scannedAt.toISOString(), computedLateMinutes]
+        );
+        const row = upserted.rows[0];
+        if (row) {
+            finalStatus = row.status === 'LATE' ? 'LATE' : 'PRESENT';
+            finalLateMinutes = row.late_minutes ?? computedLateMinutes;
+            totalMinutesPresent = row.total_minutes_present ?? 0;
+        }
+    } else {
+        const upserted = await client.query<{
+            status: string;
+            late_minutes: number;
+            total_minutes_present: number;
+        }>(
+            `INSERT INTO daily_attendance (
+               student_id, attendance_date, status, source, last_out_at, total_minutes_present
+             ) VALUES ($1, $2, 'PRESENT', 'BIOMETRIC', $3, 0)
+             ON CONFLICT (student_id, attendance_date)
+             DO UPDATE SET
+               last_out_at = GREATEST(COALESCE(daily_attendance.last_out_at, EXCLUDED.last_out_at), EXCLUDED.last_out_at),
+               total_minutes_present = CASE
+                 WHEN daily_attendance.first_in_at IS NOT NULL THEN
+                   GREATEST(
+                     0,
+                     ROUND(EXTRACT(EPOCH FROM (GREATEST(COALESCE(daily_attendance.last_out_at, EXCLUDED.last_out_at), EXCLUDED.last_out_at) - daily_attendance.first_in_at)) / 60)::int
+                   )
+                 ELSE daily_attendance.total_minutes_present
+               END,
+               updated_at = CURRENT_TIMESTAMP
+             RETURNING status::text AS status, late_minutes, total_minutes_present`,
+            [student.id, attendanceDate, scannedAt.toISOString()]
+        );
+        const row = upserted.rows[0];
+        if (row) {
+            finalStatus = row.status === 'LATE' ? 'LATE' : 'PRESENT';
+            finalLateMinutes = row.late_minutes ?? 0;
+            totalMinutesPresent = row.total_minutes_present ?? 0;
+        }
+    }
+
+    await client.query(
+        `UPDATE raw_gate_scans SET is_processed = TRUE WHERE id = $1`,
+        [scanId]
+    );
+
+    await client.query(
+        `INSERT INTO push_notification_queue (
+           recipient_type, recipient_id, payload, status
+         )
+         SELECT 'PARENT', sg.guardian_id, $2::jsonb, 'SENT'
+         FROM student_guardians sg
+         WHERE sg.student_id = $1`,
+        [
+            student.id,
+            JSON.stringify({
+                type: scanDirection === 'IN' ? 'GATE_ARRIVAL' : 'GATE_DEPARTURE',
+                scanId,
+                studentId: student.id,
+                studentName: student.name,
+                admissionNo: student.admission_no,
+                scanDirection,
+                scannedAt: scannedAt.toISOString(),
+                attendanceStatus: finalStatus,
+                lateMinutes: finalLateMinutes,
+                deviceLabel,
+            }),
+        ]
+    );
+
+    return {
+        attendanceStatus: finalStatus,
+        lateMinutes: finalLateMinutes,
+        totalMinutesPresent,
+    };
+}
+
+/**
  * Ingests a batch of raw scans from an authenticated biometric device.
  * Idempotent on (device_id, device_sequence_no).
  */
@@ -130,8 +275,16 @@ export async function ingestScans(req: Request, input: IngestScansInput) {
         throw createHttpError(401, 'DEVICE_NOT_AUTHENTICATED', 'Device context missing.');
     }
     const device = req.device;
+    const schoolId = req.tenant?.schoolId;
 
-    return withRequestTenant(req, async (client) => {
+    const pendingDispatches: Array<{
+        student: StudentLookupRow;
+        scanDirection: 'IN' | 'OUT';
+        scannedAt: Date;
+        outcome: ProcessedAttendanceOutcome;
+    }> = [];
+
+    const txResult = await withRequestTenant(req, async (client) => {
         const settings = await getAttendanceSettings(client);
         const now = new Date();
 
@@ -147,11 +300,12 @@ export async function ingestScans(req: Request, input: IngestScansInput) {
 
         for (const scan of input.scans) {
             const scannedAt = new Date(scan.scannedAt);
-            const studentId = await resolveStudentId(
+            const student = await resolveStudent(
                 client,
                 scan.studentId,
                 scan.fingerprintTemplateId
             );
+            const studentId = student?.id ?? null;
 
             const anomalyFlag = evaluateAnomaly({
                 scannedAt,
@@ -200,33 +354,21 @@ export async function ingestScans(req: Request, input: IngestScansInput) {
                 );
             }
 
-            // Update daily attendance summary when student is known and not anomalous-outside-window
-            if (studentId) {
-                const attendanceDate = scannedAt.toISOString().slice(0, 10);
-                if (scan.scanDirection === 'IN') {
-                    await client.query(
-                        `INSERT INTO daily_attendance (
-               student_id, attendance_date, status, source, first_in_at, total_minutes_present
-             ) VALUES ($1, $2, 'PRESENT', 'BIOMETRIC', $3, 0)
-             ON CONFLICT (student_id, attendance_date)
-             DO UPDATE SET
-               first_in_at = LEAST(daily_attendance.first_in_at, EXCLUDED.first_in_at),
-               status = CASE WHEN daily_attendance.status = 'ABSENT' THEN 'PRESENT' ELSE daily_attendance.status END,
-               updated_at = CURRENT_TIMESTAMP`,
-                        [studentId, attendanceDate, scannedAt.toISOString()]
-                    );
-                } else {
-                    await client.query(
-                        `INSERT INTO daily_attendance (
-               student_id, attendance_date, status, source, last_out_at, total_minutes_present
-             ) VALUES ($1, $2, 'PRESENT', 'BIOMETRIC', $3, 0)
-             ON CONFLICT (student_id, attendance_date)
-             DO UPDATE SET
-               last_out_at = GREATEST(COALESCE(daily_attendance.last_out_at, EXCLUDED.last_out_at), EXCLUDED.last_out_at),
-               updated_at = CURRENT_TIMESTAMP`,
-                        [studentId, attendanceDate, scannedAt.toISOString()]
-                    );
-                }
+            if (student) {
+                const outcome = await applyScanToAttendanceAndQueue(client, {
+                    student,
+                    scanId: row.id,
+                    scanDirection: scan.scanDirection,
+                    scannedAt,
+                    settings,
+                    deviceLabel: device.locationLabel,
+                });
+                pendingDispatches.push({
+                    student,
+                    scanDirection: scan.scanDirection,
+                    scannedAt,
+                    outcome,
+                });
             }
 
             results.push({
@@ -252,6 +394,142 @@ export async function ingestScans(req: Request, input: IngestScansInput) {
             results,
         };
     });
+
+    if (schoolId && pendingDispatches.length > 0) {
+        await Promise.allSettled(
+            pendingDispatches.map((item) =>
+                dispatchGateScanNotifications({
+                    schoolId,
+                    studentId: item.student.id,
+                    studentName: item.student.name,
+                    admissionNo: item.student.admission_no,
+                    scanDirection: item.scanDirection,
+                    scannedAt: item.scannedAt,
+                    attendanceStatus: item.outcome.attendanceStatus,
+                    lateMinutes: item.outcome.lateMinutes,
+                    deviceLabel: device.locationLabel,
+                })
+            )
+        );
+    }
+
+    return txResult;
+}
+
+/**
+ * Simulates a fingerprint gate scan (`IN` arrival or `OUT` departure) for a student
+ * directly from the School Portal when physical biometric hardware is unavailable.
+ */
+export async function simulateGateScan(req: Request, input: SimulateScanInput) {
+    const schoolId = req.tenant?.schoolId;
+    if (!schoolId) {
+        throw createHttpError(403, 'TENANT_CONTEXT_MISSING', 'School tenant context is required.');
+    }
+
+    const scannedAt = input.scannedAt ? new Date(input.scannedAt) : new Date();
+    const deviceCode = 'SIM-GATE-01';
+    const deviceLabel = 'Virtual Gate Simulator';
+
+    const txData = await withRequestTenant(req, async (client) => {
+        const studentRes = await client.query<StudentLookupRow>(
+            `SELECT id, name, admission_no
+             FROM students
+             WHERE id = $1
+               AND status = 'ACTIVE'
+             LIMIT 1`,
+            [input.studentId]
+        );
+        const student = studentRes.rows[0] ?? null;
+        if (!student) {
+            throw createHttpError(404, 'STUDENT_NOT_FOUND', 'Active student not found.');
+        }
+
+        const simSecretHash = crypto
+            .createHash('sha256')
+            .update(`sim-${schoolId}-${deviceCode}`)
+            .digest('hex');
+
+        const deviceRes = await client.query<{ id: string; location_label: string }>(
+            `INSERT INTO biometric_devices (
+               device_code, device_name, location_label, block_id, secret_hash, firmware_version, is_active, last_seen_at, last_synced_at
+             ) VALUES ($1, $2, $3, 'MAIN_GATE', $4, 'SIM-1.0', TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+             ON CONFLICT (device_code)
+             DO UPDATE SET
+               is_active = TRUE,
+               last_seen_at = CURRENT_TIMESTAMP,
+               last_synced_at = CURRENT_TIMESTAMP
+             RETURNING id, location_label`,
+            [deviceCode, deviceLabel, deviceLabel, simSecretHash]
+        );
+        const device = deviceRes.rows[0];
+        const settings = await getAttendanceSettings(client);
+        const seqNo = Date.now() * 100 + crypto.randomInt(0, 100);
+
+        const scanRes = await client.query<{ id: string }>(
+            `INSERT INTO raw_gate_scans (
+               device_id, student_id, fingerprint_template_id, scan_direction,
+               scanned_at, device_sequence_no, is_processed, raw_payload
+             ) VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7)
+             RETURNING id`,
+            [
+                device.id,
+                student.id,
+                student.admission_no,
+                input.scanDirection,
+                scannedAt.toISOString(),
+                seqNo,
+                JSON.stringify({
+                    simulated: true,
+                    triggeredBy: req.auth?.sub ?? 'school-admin',
+                    scanDirection: input.scanDirection,
+                }),
+            ]
+        );
+
+        const scanId = scanRes.rows[0].id;
+        const outcome = await applyScanToAttendanceAndQueue(client, {
+            student,
+            scanId,
+            scanDirection: input.scanDirection,
+            scannedAt,
+            settings,
+            deviceLabel: device.location_label,
+        });
+
+        return {
+            student,
+            scanId,
+            deviceLabel: device.location_label,
+            outcome,
+        };
+    });
+
+    const dispatch = await dispatchGateScanNotifications({
+        schoolId,
+        studentId: txData.student.id,
+        studentName: txData.student.name,
+        admissionNo: txData.student.admission_no,
+        scanDirection: input.scanDirection,
+        scannedAt,
+        attendanceStatus: txData.outcome.attendanceStatus,
+        lateMinutes: txData.outcome.lateMinutes,
+        deviceLabel: txData.deviceLabel,
+    });
+
+    return {
+        scanId: txData.scanId,
+        schoolId,
+        studentId: txData.student.id,
+        studentName: txData.student.name,
+        admissionNo: txData.student.admission_no,
+        scanDirection: input.scanDirection,
+        scannedAt: scannedAt.toISOString(),
+        attendanceStatus: txData.outcome.attendanceStatus,
+        lateMinutes: txData.outcome.lateMinutes,
+        totalMinutesPresent: txData.outcome.totalMinutesPresent,
+        notificationsCreated: dispatch.notificationsCreated,
+        pushSentCount: dispatch.pushSentCount,
+    };
 }
 
 /**

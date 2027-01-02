@@ -8,6 +8,9 @@ const server = app.listen(env.PORT, env.API_HOST, () => {
     environment: env.NODE_ENV,
     timezone: env.DEFAULT_TIMEZONE,
   });
+  if (env.NODE_ENV !== 'test') {
+    void dbManager.warmup();
+  }
 });
 
 async function handleShutdown(signal: string) {

@@ -18,6 +18,9 @@
         "backgroundColor": "#1a73e8"
       },
       "package": "com.studentcare.parent"
-    }
+    },
+    "plugins": [
+      "expo-notifications"
+    ]
   }
 }

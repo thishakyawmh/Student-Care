@@ -35,10 +35,13 @@ export async function listGuardians(req: Request, query: ListGuardiansQuery) {
       `SELECT g.id, g.name, g.phone, g.address, g.app_linked AS "appLinked",
               sg.relation, sg.is_primary AS "isPrimary",
               st.id AS "studentId", st.name AS "studentName",
-              st.admission_no AS "admissionNo"
+              st.admission_no AS "admissionNo",
+              cs.section, gr.name AS "gradeName"
        FROM guardians g
        LEFT JOIN student_guardians sg ON sg.guardian_id = g.id
        LEFT JOIN students st ON st.id = sg.student_id
+       LEFT JOIN class_streams cs ON cs.id = st.class_stream_id
+       LEFT JOIN grades gr ON gr.id = cs.grade_id
        ${whereClause}
        ORDER BY g.name ASC`,
       params

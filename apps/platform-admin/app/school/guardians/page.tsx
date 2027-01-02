@@ -21,7 +21,7 @@ export default function GuardiansDirectoryPage() {
 
     useEffect(() => {
         if (!getSchoolToken()) return;
-        apiRequest<Array<{ id: string; fullName?: string; name?: string; phone?: string; relationship?: string; studentName?: string; admissionNo?: string; section?: string; address?: string }>>('/api/v1/guardians')
+        apiRequest<Array<{ id: string; fullName?: string; name?: string; phone?: string; relation?: string; relationship?: string; studentName?: string; admissionNo?: string; gradeName?: string; section?: string; address?: string }>>('/api/v1/guardians')
             .then((rows) => {
                 if (Array.isArray(rows)) {
                     setGuardiansList(
@@ -29,10 +29,10 @@ export default function GuardiansDirectoryPage() {
                             id: g.id,
                             guardianName: g.fullName || g.name || 'Guardian',
                             guardianPhone: g.phone || '—',
-                            guardianRelation: g.relationship || 'Guardian',
+                            guardianRelation: g.relation || g.relationship || 'Guardian',
                             studentName: g.studentName || '—',
                             admissionNo: g.admissionNo || 'N/A',
-                            section: g.section || '-',
+                            section: g.gradeName && g.section ? `${g.gradeName} - ${g.section}` : g.section || '-',
                             address: g.address || '—',
                         }))
                     );

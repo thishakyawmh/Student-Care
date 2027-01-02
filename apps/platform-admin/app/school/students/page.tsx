@@ -16,49 +16,74 @@ export default function StudentsDirectoryPage() {
     const itemsPerPage = 8;
 
     // Add Student Form State
+    const [classStreams, setClassStreams] = useState<Array<{ id: string; gradeName: string; section: string; classTeacherName?: string | null }>>([]);
+    const [selectedClassStreamId, setSelectedClassStreamId] = useState('');
     const [newName, setNewName] = useState('');
     const [newAdmissionNo, setNewAdmissionNo] = useState('');
     const [newGrade, setNewGrade] = useState('Grade 04');
     const [newSection, setNewSection] = useState('04B');
     const [newGuardianName, setNewGuardianName] = useState('');
     const [newGuardianPhone, setNewGuardianPhone] = useState('');
+    const [newGuardianNic, setNewGuardianNic] = useState('');
     const [formError, setFormError] = useState('');
     const [toastMessage, setToastMessage] = useState<string | null>(null);
+    const [simulatingKey, setSimulatingKey] = useState<string | null>(null);
 
     useEffect(() => {
         if (!getSchoolToken()) return;
-        apiRequest<Array<{ id: string; admissionNo: string; name: string; gender?: string; gradeName?: string; section?: string; rollNo?: number | string; dob?: string; guardianName?: string; guardianPhone?: string; status?: string }>>('/api/v1/students')
-            .then((rows) => {
-                if (Array.isArray(rows)) {
-                    setStudents(
-                        rows.map((s) => ({
-                            id: s.id,
-                            admissionNo: s.admissionNo,
-                            name: s.name,
-                            gender: s.gender === 'FEMALE' ? 'FEMALE' : 'MALE',
-                            grade: s.gradeName || '—',
-                            section: s.section || '—',
-                            rollNo: Number(s.rollNo) || 1,
-                            dob: s.dob || '',
-                            guardianName: s.guardianName || '—',
-                            guardianPhone: s.guardianPhone || '—',
-                            guardianRelation: 'Guardian',
-                            address: '',
-                            attendanceRate: 0,
-                            todayStatus: 'PRESENT',
-                            status:
-                                s.status === 'SUSPENDED'
-                                    ? 'SUSPENDED'
-                                    : s.status === 'TRANSFERRED'
-                                    ? 'TRANSFERRED'
-                                    : 'ACTIVE',
-                        }))
-                    );
-                }
-            })
-            .catch(() => {
+        Promise.allSettled([
+            apiRequest<Array<{ id: string; admissionNo: string; name: string; gender?: string; gradeName?: string; section?: string; rollNo?: number | string; dob?: string; guardianName?: string; guardianPhone?: string; todayStatus?: string; status?: string }>>('/api/v1/students?limit=500'),
+            apiRequest<Array<{ id: string; gradeName?: string; section: string; classTeacherName?: string | null }>>('/api/v1/academics/classes'),
+        ]).then(([stuRes, clsRes]) => {
+            if (stuRes.status === 'fulfilled' && Array.isArray(stuRes.value)) {
+                setStudents(
+                    stuRes.value.map((s) => ({
+                        id: s.id,
+                        admissionNo: s.admissionNo,
+                        name: s.name,
+                        gender: s.gender === 'FEMALE' ? 'FEMALE' : 'MALE',
+                        grade: s.gradeName || '—',
+                        section: s.section || '—',
+                        rollNo: Number(s.rollNo) || 1,
+                        dob: s.dob || '',
+                        guardianName: s.guardianName || '—',
+                        guardianPhone: s.guardianPhone || '—',
+                        guardianRelation: 'Guardian',
+                        address: '',
+                        attendanceRate: 0,
+                        todayStatus:
+                            s.todayStatus === 'PRESENT'
+                                ? 'PRESENT'
+                                : s.todayStatus === 'LATE'
+                                ? 'LATE'
+                                : s.todayStatus === 'EXCUSED'
+                                ? 'EXCUSED'
+                                : 'ABSENT',
+                        status:
+                            s.status === 'SUSPENDED'
+                                ? 'SUSPENDED'
+                                : s.status === 'TRANSFERRED'
+                                ? 'TRANSFERRED'
+                                : 'ACTIVE',
+                    }))
+                );
+            } else {
                 setStudents([]);
-            });
+            }
+
+            if (clsRes.status === 'fulfilled' && Array.isArray(clsRes.value) && clsRes.value.length > 0) {
+                const mappedClasses = clsRes.value.map((c) => ({
+                    id: c.id,
+                    gradeName: c.gradeName || 'Grade',
+                    section: c.section,
+                    classTeacherName: c.classTeacherName,
+                }));
+                setClassStreams(mappedClasses);
+                setSelectedClassStreamId(mappedClasses[0].id);
+                setNewGrade(mappedClasses[0].gradeName);
+                setNewSection(mappedClasses[0].section);
+            }
+        });
     }, []);
 
     const filteredStudents = useMemo(() => {
@@ -97,6 +122,10 @@ export default function StudentsDirectoryPage() {
         }
 
         let createdId = `stu-${Date.now()}`;
+        const chosenStream = classStreams.find((c) => c.id === selectedClassStreamId);
+        const resolvedGrade = chosenStream?.gradeName || newGrade;
+        const resolvedSection = chosenStream?.section || newSection;
+
         if (getSchoolToken()) {
             try {
                 const res = await apiRequest<{ id: string }>('/api/v1/students', {
@@ -106,8 +135,10 @@ export default function StudentsDirectoryPage() {
                         admissionNo: newAdmissionNo.trim().toUpperCase(),
                         gender: 'MALE',
                         dob: '2016-01-01',
+                        ...(selectedClassStreamId ? { classStreamId: selectedClassStreamId } : {}),
                         guardianName: newGuardianName.trim(),
                         guardianPhone: newGuardianPhone.trim(),
+                        ...(newGuardianNic.trim().length >= 5 ? { guardianNic: newGuardianNic.trim() } : {}),
                     }),
                 });
                 if (res?.id) createdId = res.id;
@@ -122,9 +153,9 @@ export default function StudentsDirectoryPage() {
             admissionNo: newAdmissionNo.trim().toUpperCase(),
             name: newName.trim(),
             gender: 'MALE',
-            grade: newGrade,
-            section: newSection,
-            rollNo: students.filter((s) => s.section === newSection).length + 1,
+            grade: resolvedGrade,
+            section: resolvedSection,
+            rollNo: students.filter((s) => s.section === resolvedSection).length + 1,
             dob: '2016-01-01',
             guardianName: newGuardianName.trim(),
             guardianPhone: newGuardianPhone.trim(),
@@ -141,9 +172,62 @@ export default function StudentsDirectoryPage() {
         setNewAdmissionNo('');
         setNewGuardianName('');
         setNewGuardianPhone('');
+        setNewGuardianNic('');
         setFormError('');
         setToastMessage(`Student ${newStudent.name} admitted successfully.`);
         setTimeout(() => setToastMessage(null), 4000);
+    };
+
+    const handleSimulateScan = async (stu: StudentRecord, scanDirection: 'IN' | 'OUT') => {
+        const key = `${stu.id}:${scanDirection}`;
+        setSimulatingKey(key);
+        try {
+            const res = await apiRequest<{
+                studentName: string;
+                scanDirection: 'IN' | 'OUT';
+                scannedAt: string;
+                attendanceStatus: 'PRESENT' | 'LATE';
+                notificationsCreated: number;
+                pushSentCount: number;
+            }>('/api/v1/devices/simulate-scan', {
+                method: 'POST',
+                body: JSON.stringify({
+                    studentId: stu.id,
+                    scanDirection,
+                }),
+            });
+
+            setStudents((prev) =>
+                prev.map((row) =>
+                    row.id === stu.id
+                        ? {
+                              ...row,
+                              todayStatus: res.attendanceStatus === 'LATE' ? 'LATE' : 'PRESENT',
+                          }
+                        : row
+                )
+            );
+
+            const timeStr = new Date(res.scannedAt).toLocaleTimeString('en-US', {
+                hour: '2-digit',
+                minute: '2-digit',
+            });
+            const notifySummary =
+                res.notificationsCreated > 0
+                    ? `${res.notificationsCreated} linked parent account(s) notified`
+                    : 'no linked parent mobile account yet';
+            setToastMessage(
+                `Simulated ${scanDirection === 'IN' ? 'Arrival (IN)' : 'Departure (OUT)'} scan for ${res.studentName} at ${timeStr} (${notifySummary}).`
+            );
+            setTimeout(() => setToastMessage(null), 5000);
+        } catch (err) {
+            setToastMessage(
+                err instanceof Error ? err.message : 'Failed to simulate biometric gate scan.'
+            );
+            setTimeout(() => setToastMessage(null), 4500);
+        } finally {
+            setSimulatingKey(null);
+        }
     };
 
     const columns: Column<StudentRecord>[] = [
@@ -229,16 +313,40 @@ export default function StudentsDirectoryPage() {
         },
         {
             key: 'actions',
-            header: 'Action',
+            header: 'Gate Sim & Profile',
             align: 'right',
-            render: (stu) => (
-                <Link
-                    href={`/school/students/${stu.admissionNo}`}
-                    className="px-3.5 py-1 text-xs font-medium text-[#0b57d0] bg-[#d3e3fd] hover:bg-[#c2d7fa] rounded-full transition-colors"
-                >
-                    Profile →
-                </Link>
-            ),
+            render: (stu) => {
+                const isSimIn = simulatingKey === `${stu.id}:IN`;
+                const isSimOut = simulatingKey === `${stu.id}:OUT`;
+                return (
+                    <div className="inline-flex items-center justify-end gap-1.5">
+                        <button
+                            type="button"
+                            disabled={Boolean(simulatingKey)}
+                            onClick={() => handleSimulateScan(stu, 'IN')}
+                            title="Simulate Fingerprint Arrival (IN) Scan"
+                            className="px-2.5 py-1 text-[11px] font-medium text-[#137333] bg-[#e6f4ea] hover:bg-[#ceead6] disabled:opacity-50 rounded-full transition-colors cursor-pointer"
+                        >
+                            {isSimIn ? '...' : 'Sim In'}
+                        </button>
+                        <button
+                            type="button"
+                            disabled={Boolean(simulatingKey)}
+                            onClick={() => handleSimulateScan(stu, 'OUT')}
+                            title="Simulate Fingerprint Departure (OUT) Scan"
+                            className="px-2.5 py-1 text-[11px] font-medium text-[#b06000] bg-[#fef7e0] hover:bg-[#feefc3] disabled:opacity-50 rounded-full transition-colors cursor-pointer"
+                        >
+                            {isSimOut ? '...' : 'Sim Out'}
+                        </button>
+                        <Link
+                            href={`/school/students/${stu.admissionNo}`}
+                            className="px-3 py-1 text-xs font-medium text-[#0b57d0] bg-[#d3e3fd] hover:bg-[#c2d7fa] rounded-full transition-colors"
+                        >
+                            Profile →
+                        </Link>
+                    </div>
+                );
+            },
         },
     ];
 
@@ -405,21 +513,31 @@ export default function StudentsDirectoryPage() {
                                 <div className="flex flex-col gap-1.5">
                                     <label className="text-xs font-medium text-[#444746]">Class Stream</label>
                                     <select
-                                        value={newSection}
+                                        value={selectedClassStreamId || newSection}
                                         onChange={(e) => {
                                             const val = e.target.value;
-                                            setNewSection(val);
-                                            if (val.startsWith('04')) setNewGrade('Grade 04');
-                                            else if (val.startsWith('07')) setNewGrade('Grade 07');
-                                            else if (val.startsWith('10')) setNewGrade('Grade 10');
-                                            else if (val.startsWith('12')) setNewGrade('Grade 12');
+                                            const found = classStreams.find((c) => c.id === val);
+                                            if (found) {
+                                                setSelectedClassStreamId(found.id);
+                                                setNewGrade(found.gradeName);
+                                                setNewSection(found.section);
+                                            } else {
+                                                setSelectedClassStreamId('');
+                                                setNewSection(val);
+                                            }
                                         }}
                                         className="px-3 py-2 text-xs bg-white border border-[#e2e7ee] rounded-lg text-[#1f1f1f] focus:outline-none focus:border-[#0b57d0] focus:ring-2 focus:ring-[#0b57d0]/20"
                                     >
-                                        <option value="04B">Grade 04B (Mrs. S. Perera)</option>
-                                        <option value="07A">Grade 07A (Mr. B. Dissanayake)</option>
-                                        <option value="10C">Grade 10C (Mrs. K. Wickrama)</option>
-                                        <option value="12 Science A">Grade 12 Science A</option>
+                                        {classStreams.length > 0 ? (
+                                            classStreams.map((cls) => (
+                                                <option key={cls.id} value={cls.id}>
+                                                    {cls.gradeName} - {cls.section}
+                                                    {cls.classTeacherName ? ` (${cls.classTeacherName})` : ''}
+                                                </option>
+                                            ))
+                                        ) : (
+                                            <option value="">No class streams found</option>
+                                        )}
                                     </select>
                                 </div>
                             </div>
@@ -431,12 +549,20 @@ export default function StudentsDirectoryPage() {
                                 placeholder="e.g., Samantha Gunasekera"
                             />
 
-                            <InputField
-                                label="Guardian Contact Phone (for Parental Account App Link) *"
-                                value={newGuardianPhone}
-                                onChange={(e) => setNewGuardianPhone(e.target.value)}
-                                placeholder="+94 77 123 4567"
-                            />
+                            <div className="grid grid-cols-2 gap-3">
+                                <InputField
+                                    label="Guardian Contact Phone *"
+                                    value={newGuardianPhone}
+                                    onChange={(e) => setNewGuardianPhone(e.target.value)}
+                                    placeholder="+94 77 123 4567"
+                                />
+                                <InputField
+                                    label="Guardian NIC (for Parent App Link)"
+                                    value={newGuardianNic}
+                                    onChange={(e) => setNewGuardianNic(e.target.value)}
+                                    placeholder="e.g., 197812345678"
+                                />
+                            </div>
 
                             <div className="pt-4 border-t border-[#e2e7ee] flex items-center justify-end gap-2.5">
                                 <button

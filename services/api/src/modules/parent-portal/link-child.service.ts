@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { Request } from 'express';
 import { dbManager } from '../../database/connection-manager';
 import { createHttpError } from '../../utils/http';
@@ -46,12 +47,13 @@ export async function linkChildToParent(req: Request, input: LinkChildInput) {
         throw createHttpError(403, 'FORBIDDEN_REALM', 'This endpoint requires PARENT realm.');
     }
 
-    // 1. Verify school registry status
+    // 1. Verify school registry status (accepts either internal school ID or school code such as COL-ANA-01)
     const school = await dbManager.withControlSchema(async (client) => {
         const res = await client.query<ControlSchoolRow>(
             `SELECT id, name, status, schema_name
        FROM schools
-       WHERE id = $1
+       WHERE LOWER(id) = LOWER($1)
+          OR UPPER(code) = UPPER($1)
        LIMIT 1`,
             [input.schoolId]
         );
@@ -65,14 +67,16 @@ export async function linkChildToParent(req: Request, input: LinkChildInput) {
         throw createHttpError(403, 'SCHOOL_NOT_ACTIVE', `School '${school.id}' is ${school.status}.`);
     }
 
-    // 2-3. Verify student + guardian NIC inside the school schema
-    const nicHash = hashNic(input.guardianNic);
+    // 2-3. Verify student + guardian NIC inside the resolved school schema
+    const normalizedNic = input.guardianNic.trim().toUpperCase();
+    const hmacHash = hashNic(normalizedNic);
+    const sha256Hash = crypto.createHash('sha256').update(normalizedNic).digest('hex');
 
-    const verification = await dbManager.withSchoolSchema(input.schoolId, async (client) => {
+    const verification = await dbManager.withSchoolSchema(school.id, async (client) => {
         const studentRes = await client.query<StudentByAdmissionRow>(
             `SELECT id, admission_no, name
        FROM students
-       WHERE admission_no = $1
+       WHERE UPPER(admission_no) = UPPER($1)
          AND status = 'ACTIVE'
        LIMIT 1`,
             [input.admissionNo]
@@ -87,9 +91,12 @@ export async function linkChildToParent(req: Request, input: LinkChildInput) {
        FROM guardians g
        JOIN student_guardians sg ON sg.guardian_id = g.id
        WHERE sg.student_id = $1
-         AND g.nic_hash = $2
+         AND (
+           g.nic_hash = ANY($2::text[])
+           OR UPPER(COALESCE(g.nic_encrypted, '')) = $3
+         )
        LIMIT 1`,
-            [student.id, nicHash]
+            [student.id, [hmacHash, sha256Hash], normalizedNic]
         );
 
         return {
@@ -125,7 +132,7 @@ export async function linkChildToParent(req: Request, input: LinkChildInput) {
          AND school_id = $2
          AND school_student_id = $3
        LIMIT 1`,
-            [parentIdentityId, input.schoolId, student.id]
+            [parentIdentityId, school.id, student.id]
         );
 
         const existing = existingRes.rows[0] ?? null;
@@ -159,7 +166,7 @@ export async function linkChildToParent(req: Request, input: LinkChildInput) {
          RETURNING id`,
                 [
                     parentIdentityId,
-                    input.schoolId,
+                    school.id,
                     student.id,
                     guardianLink.guardian_id,
                     input.relationshipType,
@@ -172,12 +179,13 @@ export async function linkChildToParent(req: Request, input: LinkChildInput) {
             `INSERT INTO parent_link_audit_logs (
          parent_identity_id, school_id, school_student_id, school_guardian_id,
          action, performed_by_type, performed_by_id, reason
-       ) VALUES ($1, $2, $3, $4, 'CHILD_LINKED', 'PARENT', $1, $5)`,
+       ) VALUES ($1::uuid, $2, $3::uuid, $4::uuid, 'CHILD_LINKED', 'PARENT', $5::varchar, $6)`,
             [
                 parentIdentityId,
-                input.schoolId,
+                school.id,
                 student.id,
                 guardianLink.guardian_id,
+                parentIdentityId,
                 `Self-verified via admission_no + NIC`,
             ]
         );
@@ -187,7 +195,7 @@ export async function linkChildToParent(req: Request, input: LinkChildInput) {
 
     return {
         associationId: result.associationId,
-        schoolId: input.schoolId,
+        schoolId: school.id,
         schoolName: school.name,
         student: {
             id: result.student.id,

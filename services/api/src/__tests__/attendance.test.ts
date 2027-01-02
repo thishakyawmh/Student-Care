@@ -149,16 +149,52 @@ describe('Attendance Endpoints (/api/v1/attendance)', () => {
     });
 });
 
-describe('Biometric Scan Ingestion (/api/v1/device-gate/scans/ingest)', () => {
+describe('Biometric Scan Ingestion & Simulator (/api/v1/devices/simulate-scan)', () => {
     beforeEach(() => {
         mockQuery.mockReset();
     });
 
-    it('deduplicates scans by (device_id, device_sequence_no)', async () => {
-        // Since deviceAuth is not mocked here, we simulate a device-authenticated
-        // request by mocking tenant context + device headers is complex; instead
-        // this unit test verifies the service-level idempotency directly via DB mock
-        // expectations in a full integration environment.
-        expect(true).toBe(true);
+    it('POST /api/v1/devices/simulate-scan records IN scan, updates attendance, and dispatches alerts', async () => {
+        const pushDispatcher = await import('../modules/notifications/push-dispatcher.service');
+        vi.spyOn(pushDispatcher, 'dispatchGateScanNotifications').mockResolvedValueOnce({
+            recipientsCount: 1,
+            notificationsCreated: 1,
+            pushSentCount: 0,
+        });
+
+        mockQuery
+            .mockResolvedValueOnce({
+                rows: [{ id: '11111111-1111-1111-1111-111111111111', name: 'Sahan Perera', admission_no: 'AC-2026-G08B-03' }],
+            })
+            .mockResolvedValueOnce({
+                rows: [{ id: 'dev-sim-1', location_label: 'Virtual Gate Simulator' }],
+            })
+            .mockResolvedValueOnce({
+                rows: [{
+                    school_day_start: '07:30:00',
+                    school_day_end: '13:30:00',
+                    late_threshold_minutes: 15,
+                    attendance_window_start: '06:30:00',
+                    attendance_window_end: '15:00:00',
+                }],
+            })
+            .mockResolvedValueOnce({ rows: [{ id: 'scan-sim-1' }] })
+            .mockResolvedValueOnce({ rows: [{ status: 'PRESENT', late_minutes: 0, total_minutes_present: 0 }] })
+            .mockResolvedValueOnce({ rows: [] })
+            .mockResolvedValueOnce({ rows: [] });
+
+        const res = await request(app)
+            .post('/api/v1/devices/simulate-scan')
+            .send({
+                studentId: '11111111-1111-1111-1111-111111111111',
+                scanDirection: 'IN',
+                scannedAt: '2026-01-15T07:35:00+05:30',
+            });
+
+        expect(res.status).toBe(201);
+        expect(res.body.success).toBe(true);
+        expect(res.body.data.scanDirection).toBe('IN');
+        expect(res.body.data.attendanceStatus).toBe('PRESENT');
+        expect(res.body.data.notificationsCreated).toBe(1);
     });
 });

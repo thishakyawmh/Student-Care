@@ -8,6 +8,7 @@ import {
     createDeviceSchema,
     ingestScansSchema,
     listScansQuerySchema,
+    simulateScanSchema,
     updateDeviceSchema,
 } from '../../modules/biometrics/scans.schema';
 import {
@@ -15,6 +16,7 @@ import {
     ingestScans,
     listDevices,
     listScans,
+    simulateGateScan,
     updateDevice,
 } from '../../modules/biometrics/scans.service';
 import { asyncHandler, sendSuccess } from '../../utils/http';
@@ -55,6 +57,15 @@ devicesAdminRouter.get(
         const query = parseWithSchema(listScansQuerySchema, req.query);
         const scans = await listScans(req, query);
         sendSuccess(res, 200, scans);
+    })
+);
+
+devicesAdminRouter.post(
+    '/simulate-scan',
+    asyncHandler(async (req, res) => {
+        const input = parseWithSchema(simulateScanSchema, req.body);
+        const result = await simulateGateScan(req, input);
+        sendSuccess(res, 201, result, `Simulated ${input.scanDirection} gate scan successfully.`);
     })
 );
 
