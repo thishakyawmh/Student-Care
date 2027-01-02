@@ -19,20 +19,22 @@ export default function MarkEntryPage() {
   const [warningMessage, setWarningMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    apiRequest<ClassStream[]>('/api/v1/academics/classes')
-      .then((classes) => {
-        if (Array.isArray(classes)) {
-          setClassStreams(classes);
-          if (classes[0]?.id) setSelectedClass(classes[0].id);
+    if (!assessmentId) return;
+    apiRequest<Array<{ id: string; classStreamId?: string }>>('/api/v1/assessments')
+      .then((assessments) => {
+        if (Array.isArray(assessments)) {
+          const current = assessments.find((a) => a.id === assessmentId);
+          if (current?.classStreamId) {
+            setSelectedClass(current.classStreamId);
+          }
         }
       })
-      .catch(() => setClassStreams([]));
-  }, []);
+      .catch(() => {});
+  }, [assessmentId]);
 
   useEffect(() => {
-    const query = selectedClass
-      ? `/api/v1/students?classStreamId=${encodeURIComponent(selectedClass)}`
-      : '/api/v1/students';
+    if (!selectedClass) return;
+    const query = `/api/v1/students?classStreamId=${encodeURIComponent(selectedClass)}`;
     apiRequest<Array<{ id: string; name: string; admissionNo: string }>>(query)
       .then((students) => {
         if (Array.isArray(students)) {
@@ -70,6 +72,7 @@ export default function MarkEntryPage() {
       await apiRequest(`/api/v1/assessments/${encodeURIComponent(assessmentId)}/marks`, {
         method: 'PUT',
         body: JSON.stringify({
+          subject: selectedSubject,
           entries: marksList.map((m) => ({
             studentId: m.studentId,
             marks: m.marks,
