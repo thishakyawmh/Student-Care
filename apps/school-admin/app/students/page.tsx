@@ -160,11 +160,20 @@ export default function StudentsDirectoryPage() {
             ),
         },
         {
+            key: 'grade',
+            header: 'Grade',
+            render: (stu) => (
+                <span className="text-xs font-medium text-[#1f1f1f]">
+                    {Number(stu.grade.replace(/\D/g, '')) || stu.grade}
+                </span>
+            ),
+        },
+        {
             key: 'section',
-            header: 'Grade & Stream',
+            header: 'Class',
             render: (stu) => (
                 <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-[#d3e3fd] text-[#041e49]">
-                    {stu.section}
+                    {stu.section.replace(/^\d+/, '') || stu.section}
                 </span>
             ),
         },
