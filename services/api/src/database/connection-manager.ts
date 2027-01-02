@@ -31,6 +31,8 @@ export class DatabaseRoutingManager {
         ? {
             connectionString: env.DATABASE_URL,
             ssl: useSsl ? { rejectUnauthorized: false } : false,
+            keepAlive: true,
+            keepAliveInitialDelayMillis: 10000,
             max: env.DB_POOL_MAX,
             idleTimeoutMillis: env.DB_IDLE_TIMEOUT_MS,
             connectionTimeoutMillis: env.DB_CONNECTION_TIMEOUT_MS,
@@ -42,6 +44,8 @@ export class DatabaseRoutingManager {
             user: env.CONTROL_DB_USER,
             password: env.CONTROL_DB_PASSWORD,
             ssl: useSsl ? { rejectUnauthorized: false } : false,
+            keepAlive: true,
+            keepAliveInitialDelayMillis: 10000,
             max: env.DB_POOL_MAX || env.CONTROL_DB_POOL_MAX,
             idleTimeoutMillis: env.DB_IDLE_TIMEOUT_MS,
             connectionTimeoutMillis: env.DB_CONNECTION_TIMEOUT_MS,

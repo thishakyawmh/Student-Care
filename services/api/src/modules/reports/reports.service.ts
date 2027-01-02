@@ -136,7 +136,7 @@ export async function getAcademicSummary(
               COUNT(am.id)::int AS "marksCount",
               ROUND(AVG(am.marks)::numeric, 2) AS "averageMarks",
               ROUND(
-                (AVG(am.marks) / NULLIF(a.max_marks, 0) * 100)::numeric,
+                AVG((am.marks / NULLIF(a.max_marks, 0)) * 100)::numeric,
                 2
               ) AS "averagePercentage"
        FROM assessments a
