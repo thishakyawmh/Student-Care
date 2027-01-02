@@ -12,7 +12,7 @@ import { colors } from '../theme/colors';
 import { m3Shape, m3Typography, m3FontFamily } from '../theme/tokens';
 import { MaterialTopBar } from '../components/MaterialTopBar';
 import { StudentProfileModal } from '../components/StudentProfileModal';
-import { LinkedChild, ParentNotice } from '../mock/parent-mock-data';
+import { LinkedChild, ParentNotice } from '../types/parent-types';
 import type { DockTab } from '../../App';
 
 interface HomeScreenProps {

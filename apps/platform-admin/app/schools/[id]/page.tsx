@@ -1,11 +1,16 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { StatusChip, StatCard, ConfirmationModal } from '@student-care/shared-ui';
 import type { School, SchoolDisplayStatus } from '@student-care/shared-types';
-import { mockSchools } from '@/lib/mock-data/platform-data';
+import {
+    getPlatformToken,
+    mapRawSchoolToUi,
+    platformApiRequest,
+    RawPlatformSchool,
+} from '@/lib/api-client';
 
 function toDisplayStatus(status?: School['status']): SchoolDisplayStatus {
     if (status === 'Pending' || status === 'PENDING_PROVISION') return 'Pending';
@@ -18,13 +23,49 @@ export default function SchoolDetailsPage() {
     const router = useRouter();
     const schoolId = params?.id as string;
 
-    const school = mockSchools.find((s) => s.id === schoolId);
-    const [currentStatus, setCurrentStatus] = useState<SchoolDisplayStatus>(
-        toDisplayStatus(school?.status)
-    );
+    const [school, setSchool] = useState<School | undefined>(undefined);
+    const [isLoading, setIsLoading] = useState(true);
+    const [currentStatus, setCurrentStatus] = useState<SchoolDisplayStatus>('Active');
     const [showStatusModal, setShowStatusModal] = useState(false);
     const [pendingStatus, setPendingStatus] = useState<SchoolDisplayStatus>('Active');
     const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!schoolId || !getPlatformToken()) {
+            setIsLoading(false);
+            return;
+        }
+        let cancelled = false;
+        platformApiRequest<{ school?: RawPlatformSchool } | RawPlatformSchool>(
+            `/api/v1/platform/schools/${encodeURIComponent(schoolId)}`
+        )
+            .then((res) => {
+                if (cancelled) return;
+                const raw = 'school' in res && res.school ? res.school : (res as RawPlatformSchool);
+                if (raw && raw.id) {
+                    const mapped = mapRawSchoolToUi(raw) as School;
+                    setSchool(mapped);
+                    setCurrentStatus(toDisplayStatus(mapped.status));
+                }
+            })
+            .catch(() => {
+                if (!cancelled) setSchool(undefined);
+            })
+            .finally(() => {
+                if (!cancelled) setIsLoading(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [schoolId]);
+
+    if (isLoading) {
+        return (
+            <div className="bg-white rounded-2xl border border-[#e2e7ee] p-8 text-center text-sm text-[#444746] max-w-lg mx-auto my-12">
+                Loading school record...
+            </div>
+        );
+    }
 
     if (!school) {
         return (
@@ -48,7 +89,21 @@ export default function SchoolDetailsPage() {
         setShowStatusModal(true);
     };
 
-    const confirmStatusChange = () => {
+    const confirmStatusChange = async () => {
+        if (getPlatformToken() && school) {
+            const apiStatus = pendingStatus === 'Suspended' ? 'SUSPENDED' : 'ACTIVE';
+            try {
+                await platformApiRequest(`/api/v1/platform/schools/${encodeURIComponent(school.id)}/status`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ status: apiStatus }),
+                });
+            } catch (err) {
+                setShowStatusModal(false);
+                setToastMessage(err instanceof Error ? err.message : 'Status update failed.');
+                setTimeout(() => setToastMessage(null), 4000);
+                return;
+            }
+        }
         setCurrentStatus(pendingStatus);
         setShowStatusModal(false);
         setToastMessage(`School status successfully updated to ${pendingStatus}.`);

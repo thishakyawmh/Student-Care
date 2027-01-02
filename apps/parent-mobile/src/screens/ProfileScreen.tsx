@@ -15,7 +15,8 @@ import {
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { m3Shape, m3Elevation, m3Typography, m3FontFamily } from '../theme/tokens';
-import { mockParentUser, LinkedChild } from '../mock/parent-mock-data';
+import { LinkedChild } from '../types/parent-types';
+import { getParentSession, linkChildViaApi } from '../services/parent-api';
 
 interface ProfileScreenProps {
   childrenList: LinkedChild[];
@@ -43,6 +44,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [linkError, setLinkError] = useState<string | null>(null);
   const [selectedLanguage, setSelectedLanguage] = useState<'English' | 'Sinhala' | 'Tamil'>('English');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [isLinking, setIsLinking] = useState(false);
+
+  const sessionUser = getParentSession()?.user;
+  const displayName = sessionUser?.fullName || 'Parent Account';
+  const displayEmail = sessionUser?.email || '';
+  const initials = displayName
+    .split(' ')
+    .slice(0, 2)
+    .map((p) => p[0])
+    .join('')
+    .toUpperCase();
 
   const openLinkModal = () => {
     setLinkError(null);
@@ -54,7 +66,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     setLinkError(null);
   };
 
-  const handleLinkStudent = () => {
+  const handleLinkStudent = async () => {
     if (!schoolId.trim()) {
       setLinkError('Please enter the School ID.');
       return;
@@ -68,34 +80,44 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       return;
     }
 
-    const newChild: LinkedChild = {
-      id: `child-${Date.now()}`,
-      name: 'Kusal Mendis Gunaratne',
-      admissionNo: admissionNo.trim().toUpperCase(),
-      schoolName: `School (${schoolId.trim().toUpperCase()})`,
-      grade: 'Grade 4',
-      section: 'Grade 4B',
-      teacherName: 'Mrs. Sujatha Perera',
-      attendanceRate: 91.2,
-      todayStatus: 'PRESENT',
-      todayTime: '08:05 AM',
-      termAverage: 82.5,
-      classRank: '12 / 42',
-      marks: [
-        { subject: 'Mathematics', marks: 74, grade: 'B' },
-        { subject: 'Science', marks: 80, grade: 'A' },
-        { subject: 'English', marks: 85, grade: 'A' },
-      ],
-    };
+    setIsLinking(true);
+    try {
+      const res = await linkChildViaApi({
+        schoolId,
+        admissionNo,
+        guardianNic: parentNic,
+      });
 
-    onLinkStudentSuccess(newChild);
-    setShowLinkModal(false);
-    setSchoolId('');
-    setAdmissionNo('');
-    setParentNic('');
-    setLinkError(null);
-    setToastMessage(`Student profile for ${newChild.name} linked successfully.`);
-    setTimeout(() => setToastMessage(null), 4000);
+      const newChild: LinkedChild = {
+        id: res.studentId,
+        schoolId: res.schoolId,
+        name: `Student (${admissionNo.trim().toUpperCase()})`,
+        admissionNo: admissionNo.trim().toUpperCase(),
+        schoolName: res.schoolId,
+        grade: 'Grade',
+        section: 'Class',
+        teacherName: 'Class Teacher',
+        attendanceRate: 0,
+        todayStatus: 'PRESENT',
+        todayTime: 'Linked',
+        termAverage: 0,
+        classRank: '-',
+        marks: [],
+      };
+
+      onLinkStudentSuccess(newChild);
+      setShowLinkModal(false);
+      setSchoolId('');
+      setAdmissionNo('');
+      setParentNic('');
+      setLinkError(null);
+      setToastMessage('Student profile linked successfully.');
+      setTimeout(() => setToastMessage(null), 4000);
+    } catch (err) {
+      setLinkError(err instanceof Error ? err.message : 'Unable to link student.');
+    } finally {
+      setIsLinking(false);
+    }
   };
 
   const handleLogoutConfirm = () => {
@@ -140,10 +162,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
         {/* Google Account Identity Card */}
         <View style={styles.card}>
-          {mockParentUser.emailVerified && mockParentUser.email ? (
+          {displayEmail ? (
             <View
               style={styles.verifiedCornerBadge}
-              accessibilityLabel="Email verified account"
+              accessibilityLabel="Signed in parent account"
             >
               <MaterialIcons name="verified" size={18} color={colors.success} />
             </View>
@@ -151,14 +173,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
           <View style={styles.profileHeader}>
             <View style={styles.avatar}>
-              <Text style={styles.avatarText}>SS</Text>
+              <Text style={styles.avatarText}>{initials}</Text>
             </View>
             <View style={styles.profileDetails}>
-              <Text style={styles.name}>{mockParentUser.name}</Text>
-              <Text style={styles.metaLine}>{mockParentUser.email}</Text>
-              <Text style={styles.metaLine}>
-                {mockParentUser.phone} • NIC: {mockParentUser.nic}
-              </Text>
+              <Text style={styles.name}>{displayName}</Text>
+              <Text style={styles.metaLine}>{displayEmail || 'Live Parent Session'}</Text>
             </View>
           </View>
         </View>

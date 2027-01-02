@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Stepper, InputField, Button } from '@student-care/shared-ui';
+import { getPlatformToken, platformApiRequest } from '@/lib/api-client';
 
 interface RegistrationFormData {
     // Step 1: Institutional Details
@@ -54,6 +55,8 @@ export default function RegisterSchoolPage() {
     const [formData, setFormData] = useState<RegistrationFormData>(initialForm);
     const [errors, setErrors] = useState<Partial<Record<keyof RegistrationFormData, string>>>({});
     const [isSuccess, setIsSuccess] = useState(false);
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [submitError, setSubmitError] = useState('');
     const [createdSchoolId, setCreatedSchoolId] = useState('');
 
     const steps = [
@@ -108,10 +111,39 @@ export default function RegisterSchoolPage() {
         }
     };
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!formData.agreedToTerms) {
             setErrors((prev) => ({ ...prev, agreedToTerms: 'You must confirm accreditation compliance' }));
+            return;
+        }
+
+        setSubmitError('');
+        if (getPlatformToken()) {
+            setIsSubmitting(true);
+            try {
+                const res = await platformApiRequest<{ school: { id: string } }>('/api/v1/platform/schools', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        code: formData.code.trim().toUpperCase(),
+                        name: formData.name.trim(),
+                        province: formData.province,
+                        district: formData.district.trim(),
+                        address: formData.address.trim(),
+                        contactEmail: formData.contactEmail.trim(),
+                        contactPhone: formData.contactPhone.trim(),
+                        adminEmail: formData.adminEmail.trim(),
+                        adminFullName: formData.adminName.trim(),
+                        autoProvision: true,
+                    }),
+                });
+                setCreatedSchoolId(res.school.id);
+                setIsSuccess(true);
+            } catch (err) {
+                setSubmitError(err instanceof Error ? err.message : 'Failed to provision school.');
+            } finally {
+                setIsSubmitting(false);
+            }
             return;
         }
 
@@ -199,6 +231,11 @@ export default function RegisterSchoolPage() {
 
             {/* Wizard Form Cards */}
             <div className="bg-white rounded-2xl border border-[#e2e7ee] p-6 md:p-8 shadow-none">
+                {submitError && (
+                    <div className="mb-4 p-3 bg-[#fce8e6] text-[#c5221f] text-xs font-medium rounded-xl">
+                        {submitError}
+                    </div>
+                )}
                 {/* Step 1: Institutional Info */}
                 {currentStep === 1 && (
                     <div className="space-y-4">
@@ -449,9 +486,10 @@ export default function RegisterSchoolPage() {
                         <button
                             type="button"
                             onClick={handleSubmit}
-                            className="px-6 py-2.5 bg-[#0b57d0] text-white text-sm font-medium rounded-full hover:bg-[#0842a0] transition-colors shadow-none"
+                            disabled={isSubmitting}
+                            className="px-6 py-2.5 bg-[#0b57d0] text-white text-sm font-medium rounded-full hover:bg-[#0842a0] disabled:opacity-60 transition-colors shadow-none"
                         >
-                            Confirm & Register School
+                            {isSubmitting ? 'Provisioning...' : 'Confirm & Register School'}
                         </button>
                     )}
                 </div>

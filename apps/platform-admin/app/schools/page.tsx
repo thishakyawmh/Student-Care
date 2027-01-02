@@ -4,7 +4,7 @@ import React, { useState, useMemo, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { DataTable, Column, StatusChip } from '@student-care/shared-ui';
-import { mockSchools } from '@/lib/mock-data/platform-data';
+import { getPlatformToken, mapRawSchoolToUi, platformApiRequest, RawPlatformSchool } from '@/lib/api-client';
 import { School } from '@student-care/shared-types';
 
 function SchoolsDirectoryContent() {
@@ -13,11 +13,32 @@ function SchoolsDirectoryContent() {
     const initialFilter = searchParams.get('filter') || 'All';
     const initialSearch = searchParams.get('search') || '';
 
+    const [schools, setSchools] = useState<School[]>([]);
     const [search, setSearch] = useState(initialSearch);
     const [selectedStatus, setSelectedStatus] = useState<string>(initialFilter);
     const [selectedProvince, setSelectedProvince] = useState<string>('All');
     const [currentPage, setCurrentPage] = useState(1);
+    const [error, setError] = useState<string | null>(null);
     const itemsPerPage = 8;
+
+    useEffect(() => {
+        if (!getPlatformToken()) return;
+        let cancelled = false;
+        platformApiRequest<RawPlatformSchool[]>('/api/v1/platform/schools')
+            .then((rows) => {
+                if (!cancelled && Array.isArray(rows)) {
+                    setSchools(rows.map(mapRawSchoolToUi) as School[]);
+                }
+            })
+            .catch((err) => {
+                if (!cancelled) {
+                    setError(err instanceof Error ? err.message : 'Failed to load schools directory.');
+                }
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
     // Keep search and filter synced when URL searchParams change (e.g. header search bar)
     useEffect(() => {
@@ -28,7 +49,7 @@ function SchoolsDirectoryContent() {
 
     // Filter logic
     const filteredSchools = useMemo(() => {
-        return mockSchools.filter((school) => {
+        return schools.filter((school) => {
             const matchesSearch =
                 search === '' ||
                 school.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -47,7 +68,7 @@ function SchoolsDirectoryContent() {
 
             return matchesSearch && matchesStatus && matchesProvince;
         });
-    }, [search, selectedStatus, selectedProvince]);
+    }, [schools, search, selectedStatus, selectedProvince]);
 
     const totalPages = Math.ceil(filteredSchools.length / itemsPerPage) || 1;
     const paginatedSchools = useMemo(() => {
@@ -228,7 +249,7 @@ function SchoolsDirectoryContent() {
                         </button>
                     ))}
                     <span className="ml-auto text-xs text-[#444746]">
-                        Showing {filteredSchools.length} of {mockSchools.length} schools
+                        Showing {filteredSchools.length} of {schools.length} schools
                     </span>
                 </div>
             </div>

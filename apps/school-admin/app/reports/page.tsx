@@ -1,11 +1,31 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StatCard } from '@student-care/shared-ui';
+import { apiRequest, getSchoolToken } from '@/lib/api-client';
 
 export default function SchoolReportsPage() {
     const [selectedTerm, setSelectedTerm] = useState('Term 1');
+    const [attendanceRateLabel, setAttendanceRateLabel] = useState('95.4%');
+    const [academicPassLabel, setAcademicPassLabel] = useState('74.2%');
     const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!getSchoolToken()) return;
+        const today = new Date().toISOString().slice(0, 10);
+        const from = `${today.slice(0, 8)}01`;
+        Promise.allSettled([
+            apiRequest<{ overallAttendanceRate?: number }>(`/api/v1/reports/attendance-summary?from=${from}&to=${today}`),
+            apiRequest<{ passRate?: number }>('/api/v1/reports/academic-summary'),
+        ]).then(([att, acad]) => {
+            if (att.status === 'fulfilled' && typeof att.value?.overallAttendanceRate === 'number') {
+                setAttendanceRateLabel(`${att.value.overallAttendanceRate.toFixed(1)}%`);
+            }
+            if (acad.status === 'fulfilled' && typeof acad.value?.passRate === 'number') {
+                setAcademicPassLabel(`${acad.value.passRate.toFixed(1)}%`);
+            }
+        });
+    }, []);
 
     const handleExport = (reportName: string) => {
         const csvRows = [
@@ -57,13 +77,13 @@ export default function SchoolReportsPage() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <StatCard
                     title="Term 1 Attendance Rate"
-                    value="95.4%"
+                    value={attendanceRateLabel}
                     subtitle="Target: > 92.0% met"
                     trend={{ value: '+1.2% YoY', isPositive: true }}
                 />
                 <StatCard
                     title="Distinction Rate (A & B)"
-                    value="74.2%"
+                    value={academicPassLabel}
                     subtitle="312 of 420 Grade 4 students"
                     trend={{ value: 'Above zonal average', isPositive: true }}
                 />

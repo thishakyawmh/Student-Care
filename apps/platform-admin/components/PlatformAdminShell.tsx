@@ -4,6 +4,12 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ConfirmationModal } from '@student-care/shared-ui';
+import {
+  getPlatformToken,
+  getStoredPlatformUser,
+  logoutPlatformAdmin,
+  PlatformAuthUser,
+} from '@/lib/api-client';
 
 interface PlatformAdminShellProps {
   children: React.ReactNode;
@@ -18,10 +24,24 @@ export const PlatformAdminShell: React.FC<PlatformAdminShellProps> = ({ children
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [alertsRead, setAlertsRead] = useState(false);
+  const [authUser, setAuthUser] = useState<PlatformAuthUser | null>(null);
+  const [isLiveSession, setIsLiveSession] = useState(false);
 
   useEffect(() => {
     setMobileOpen(false);
-  }, [pathname]);
+    const token = getPlatformToken();
+    setAuthUser(getStoredPlatformUser());
+    setIsLiveSession(Boolean(token));
+
+    const isPublicOrSchool =
+      pathname?.startsWith('/activate') ||
+      pathname?.startsWith('/login') ||
+      pathname?.startsWith('/school');
+
+    if (!isPublicOrSchool && !token) {
+      router.replace('/login');
+    }
+  }, [pathname, router]);
 
   useEffect(() => {
     if (!showNotifications && !mobileOpen) return;
@@ -35,8 +55,12 @@ export const PlatformAdminShell: React.FC<PlatformAdminShellProps> = ({ children
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showNotifications, mobileOpen]);
 
-  // If on the public activation page, do not render the admin shell
-  if (pathname?.startsWith('/activate')) {
+  // If on a public auth/activation page or the School Admin zone, do not render the Platform shell
+  if (
+    pathname?.startsWith('/activate') ||
+    pathname?.startsWith('/login') ||
+    pathname?.startsWith('/school')
+  ) {
     return <>{children}</>;
   }
 
@@ -127,9 +151,8 @@ export const PlatformAdminShell: React.FC<PlatformAdminShellProps> = ({ children
 
       {/* Responsive Left Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 lg:static h-screen flex-shrink-0 bg-[#f0f4f9] border-r border-[#e2e7ee] lg:border-r-0 flex flex-col justify-between transition-all duration-200 z-50 lg:z-30 select-none ${
-          mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-        } ${isCollapsed ? 'w-20' : 'w-64'}`}
+        className={`fixed inset-y-0 left-0 lg:static h-screen flex-shrink-0 bg-[#f0f4f9] border-r border-[#e2e7ee] lg:border-r-0 flex flex-col justify-between transition-all duration-200 z-50 lg:z-30 select-none ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+          } ${isCollapsed ? 'w-20' : 'w-64'}`}
       >
         <div className="flex flex-col flex-1 min-h-0 overflow-y-auto">
           {/* Brand header */}
@@ -178,11 +201,10 @@ export const PlatformAdminShell: React.FC<PlatformAdminShellProps> = ({ children
                 <Link
                   key={item.id}
                   href={item.href}
-                  className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-full font-medium text-sm transition-all ${
-                    isActive
-                      ? 'bg-[#d3e3fd] text-[#041e49] font-semibold'
-                      : 'text-[#444746] hover:bg-[#e2e7ee]/80 hover:text-[#1f1f1f]'
-                  }`}
+                  className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-full font-medium text-sm transition-all ${isActive
+                    ? 'bg-[#d3e3fd] text-[#041e49] font-semibold'
+                    : 'text-[#444746] hover:bg-[#e2e7ee]/80 hover:text-[#1f1f1f]'
+                    }`}
                   title={isCollapsed ? item.label : undefined}
                 >
                   <span className={isActive ? 'text-[#041e49]' : 'text-[#444746]'}>
@@ -198,21 +220,25 @@ export const PlatformAdminShell: React.FC<PlatformAdminShellProps> = ({ children
         {/* User Card at bottom */}
         <div className="p-3 flex-shrink-0">
           <div
-            className={`p-2.5 rounded-2xl bg-white border border-[#e2e7ee] shadow-[0_1px_2px_rgba(60,64,67,0.06)] flex items-center ${
-              isCollapsed ? 'justify-center' : 'justify-between'
-            }`}
+            className={`p-2.5 rounded-2xl bg-white border border-[#e2e7ee] shadow-[0_1px_2px_rgba(60,64,67,0.06)] flex items-center ${isCollapsed ? 'justify-center' : 'justify-between'
+              }`}
           >
             <div className="flex items-center gap-2.5 truncate">
               <div className="w-8 h-8 rounded-full bg-[#0b57d0] text-white flex items-center justify-center font-medium text-xs flex-shrink-0">
-                KP
+                {(authUser?.fullName || 'PA')
+                  .split(' ')
+                  .slice(0, 2)
+                  .map((p) => p[0])
+                  .join('')
+                  .toUpperCase()}
               </div>
               {!isCollapsed && (
                 <div className="flex flex-col truncate">
                   <span className="text-xs font-medium text-[#1f1f1f] truncate">
-                    Kasun Perera
+                    {authUser?.fullName || 'Platform Admin'}
                   </span>
                   <span className="text-[11px] text-[#444746] truncate">
-                    k.perera@studentcare.lk
+                    {authUser?.email || 'Not signed in'}
                   </span>
                 </div>
               )}
@@ -250,25 +276,35 @@ export const PlatformAdminShell: React.FC<PlatformAdminShellProps> = ({ children
               </svg>
             </button>
             <div className="flex items-center gap-2 text-sm text-[#444746] truncate">
-            {breadcrumbs.map((crumb, idx) => (
-              <React.Fragment key={crumb}>
-                {idx > 0 && <span className="text-[#c4c7c5]">/</span>}
-                <span
-                  className={
-                    idx === breadcrumbs.length - 1
-                      ? 'text-lg font-medium text-[#1f1f1f] tracking-tight'
-                      : 'hover:text-[#1f1f1f] transition-colors'
-                  }
-                >
-                  {crumb}
-                </span>
-              </React.Fragment>
-            ))}
+              {breadcrumbs.map((crumb, idx) => (
+                <React.Fragment key={crumb}>
+                  {idx > 0 && <span className="text-[#c4c7c5]">/</span>}
+                  <span
+                    className={
+                      idx === breadcrumbs.length - 1
+                        ? 'text-lg font-medium text-[#1f1f1f] tracking-tight'
+                        : 'hover:text-[#1f1f1f] transition-colors'
+                    }
+                  >
+                    {crumb}
+                  </span>
+                </React.Fragment>
+              ))}
             </div>
           </div>
 
           {/* Search bar & utilities */}
           <div className="flex items-center gap-2 sm:gap-4 flex-shrink-0">
+            <Link
+              href="/login/admin"
+              className={`hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-medium border transition-colors ${isLiveSession
+                ? 'bg-[#e6f4ea] text-[#137333] border-[#c4eed0]'
+                : 'bg-[#fce8e6] text-[#c5221f] border-[#fad2cf]'
+                }`}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${isLiveSession ? 'bg-[#137333]' : 'bg-[#c5221f]'}`} />
+              <span>{isLiveSession ? 'Live DB' : 'Sign In'}</span>
+            </Link>
             <form onSubmit={handleSearch} className="relative hidden sm:block">
               <input
                 type="text"
@@ -318,15 +354,8 @@ export const PlatformAdminShell: React.FC<PlatformAdminShellProps> = ({ children
                       {alertsRead ? 'All read' : 'Mark all read'}
                     </button>
                   </div>
-                  <div className={`space-y-2 text-xs transition-opacity ${alertsRead ? 'opacity-65' : ''}`}>
-                    <div className="p-3 bg-[#fce8e6] rounded-2xl border border-[#fad2cf]">
-                      <p className="font-medium text-[#c5221f]">Suspension Audit Required</p>
-                      <p className="text-[#444746] text-[11px] mt-0.5">Royal College (Colombo 07) audit pending review.</p>
-                    </div>
-                    <div className="p-3 bg-[#fef7e0] rounded-2xl border border-[#feefc3]">
-                      <p className="font-medium text-[#b06000]">School Verification</p>
-                      <p className="text-[#444746] text-[11px] mt-0.5">Maliyadeva College submitted accreditation documents.</p>
-                    </div>
+                  <div className="p-3 bg-[#f8fafd] rounded-2xl border border-[#e2e7ee] text-xs text-[#444746]">
+                    Live notifications appear here as platform events arrive.
                   </div>
                 </div>
               )}
@@ -348,9 +377,13 @@ export const PlatformAdminShell: React.FC<PlatformAdminShellProps> = ({ children
         confirmLabel="Sign Out"
         cancelLabel="Stay Signed In"
         isDanger={true}
-        onConfirm={() => {
+        onConfirm={async () => {
+          await logoutPlatformAdmin();
+          if (typeof window !== 'undefined') {
+            window.sessionStorage.removeItem('sc_platform_demo');
+          }
           setShowLogoutModal(false);
-          router.push('/activate');
+          router.push('/login/admin');
         }}
         onClose={() => setShowLogoutModal(false)}
       />

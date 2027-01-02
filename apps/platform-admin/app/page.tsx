@@ -1,37 +1,131 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { StatCard, AlertBanner, StatusChip } from '@student-care/shared-ui';
+import { useRouter } from 'next/navigation';
+import { StatCard, AlertBanner } from '@student-care/shared-ui';
 import { SriLankaMapDistribution } from '@/components/SriLankaMapDistribution';
-import {
-    mockKPIs,
-    mockProvinces,
-    mockAlerts,
-    mockRecentActivities,
-    mockSchools,
-} from '@/lib/mock-data/platform-data';
+import { getPlatformToken, platformApiRequest } from '@/lib/api-client';
+import type {
+    PlatformAlert,
+    PlatformKPIs,
+    ProvinceDistribution,
+    RecentActivityItem,
+} from '@student-care/shared-types';
+
+interface ApiPlatformOverview {
+    kpis: {
+        totalSchools: number;
+        activeSchools: number;
+        pendingSchools: number;
+        suspendedSchools: number;
+        totalStudents: number;
+        activeStudents: number;
+        totalParents: number;
+        linkedParentsPercentage: number;
+    };
+    provinces: ProvinceDistribution[];
+    alerts: Array<{ id: string; severity: 'info' | 'warning' | 'error'; title: string; description: string }>;
+    recentActivities: Array<{ id: string; action: string; targetSchoolId: string | null; createdAt: string }>;
+}
+
+const EMPTY_KPIS: PlatformKPIs = {
+    totalSchools: 0,
+    activeSchools: 0,
+    pendingSchools: 0,
+    suspendedSchools: 0,
+    totalStudents: 0,
+    activeStudents: 0,
+    totalParents: 0,
+    linkedParentsPercentage: 0,
+    averageAttendanceToday: 0,
+};
 
 export default function PlatformDashboardPage() {
-    const pendingSchools = mockSchools.filter((s) => s.status === 'Pending');
+    const router = useRouter();
+    const [kpis, setKpis] = useState<PlatformKPIs>(EMPTY_KPIS);
+    const [provinces, setProvinces] = useState<ProvinceDistribution[]>([]);
+    const [alerts, setAlerts] = useState<PlatformAlert[]>([]);
+    const [activities, setActivities] = useState<RecentActivityItem[]>([]);
+    const [error, setError] = useState<string | null>(null);
+    const [isLoading, setIsLoading] = useState(true);
+
+    useEffect(() => {
+        if (!getPlatformToken()) {
+            router.replace('/login');
+            return;
+        }
+        let cancelled = false;
+        setError(null);
+        platformApiRequest<ApiPlatformOverview>('/api/v1/platform/dashboard')
+            .then((data) => {
+                if (cancelled) return;
+                setKpis({
+                    ...EMPTY_KPIS,
+                    ...data.kpis,
+                });
+                setProvinces(data.provinces ?? []);
+                setAlerts(
+                    (data.alerts ?? []).map((a) => ({
+                        id: a.id,
+                        severity: a.severity === 'error' ? 'critical' : a.severity,
+                        title: a.title,
+                        description: a.description,
+                        timestamp: 'Live',
+                    }))
+                );
+                setActivities(
+                    (data.recentActivities ?? []).map((act) => ({
+                        id: act.id,
+                        type: 'school_updated',
+                        actorName: 'Platform Audit',
+                        actorRole: 'System',
+                        description: act.action.replace(/_/g, ' '),
+                        target: act.targetSchoolId || 'platform',
+                        timestamp: new Date(act.createdAt).toLocaleDateString('en-GB'),
+                    }))
+                );
+            })
+            .catch((err) => {
+                if (!cancelled) {
+                    setError(err instanceof Error ? err.message : 'Failed to load dashboard data from API.');
+                }
+            })
+            .finally(() => {
+                if (!cancelled) setIsLoading(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [router]);
+
+    const pendingCount = kpis.pendingSchools;
 
     return (
         <div className="space-y-8">
-            {/* Page Header */}
-            <div>
-                <h1 className="text-[26px] font-medium text-[#1f1f1f] tracking-tight">Dashboard</h1>
-                <p className="text-sm text-[#444746] mt-0.5">
-                    National Student Care operational metrics across Sri Lankan provincial education authorities.
-                </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h1 className="text-[26px] font-medium text-[#1f1f1f] tracking-tight">Dashboard</h1>
+                    <p className="text-sm text-[#444746] mt-0.5">
+                        National Student Care operational metrics across Sri Lankan provincial education authorities.
+                    </p>
+                </div>
+                {isLoading && (
+                    <span className="text-xs text-[#444746]">Loading live metrics...</span>
+                )}
             </div>
 
-            {/* 3 Top KPI Cards */}
+            {error && (
+                <div className="p-4 bg-[#fce8e6] text-[#c5221f] text-xs font-medium rounded-2xl border border-[#fad2cf]">
+                    {error}
+                </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <StatCard
                     title="Total Schools"
-                    value={mockKPIs.totalSchools}
-                    subtitle={`${mockKPIs.activeSchools} active, ${mockKPIs.pendingSchools} pending`}
-                    trend={{ value: '+3 this month', isPositive: true }}
+                    value={kpis.totalSchools}
+                    subtitle={`${kpis.activeSchools} active, ${kpis.pendingSchools} pending`}
                     icon={
                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
@@ -40,9 +134,8 @@ export default function PlatformDashboardPage() {
                 />
                 <StatCard
                     title="Total Students"
-                    value={mockKPIs.totalStudents.toLocaleString()}
-                    subtitle={`${mockKPIs.activeStudents.toLocaleString()} currently active`}
-                    trend={{ value: '+4.2% YoY', isPositive: true }}
+                    value={kpis.totalStudents.toLocaleString()}
+                    subtitle={`${kpis.activeStudents.toLocaleString()} currently active`}
                     icon={
                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 14l9-5-9-5-9 5 9 5zm0 0l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14zm-4 6v-7.5l4-2.222" />
@@ -51,9 +144,8 @@ export default function PlatformDashboardPage() {
                 />
                 <StatCard
                     title="Total Parent Accounts"
-                    value={mockKPIs.totalParents.toLocaleString()}
-                    subtitle={`${mockKPIs.linkedParentsPercentage}% linked to students`}
-                    trend={{ value: '+850 this week', isPositive: true }}
+                    value={kpis.totalParents.toLocaleString()}
+                    subtitle={`${kpis.linkedParentsPercentage}% linked to students`}
                     icon={
                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
@@ -62,69 +154,76 @@ export default function PlatformDashboardPage() {
                 />
             </div>
 
-            {/* Alert Banners */}
-            <div className="space-y-3">
-                {mockAlerts.map((alert) => (
-                    <AlertBanner
-                        key={alert.id}
-                        severity={alert.severity}
-                        title={alert.title}
-                        description={alert.description}
-                        actionLabel={alert.actionLabel}
-                        actionHref={alert.actionHref}
-                    />
-                ))}
-            </div>
+            {alerts.length > 0 && (
+                <div className="space-y-3">
+                    {alerts.map((alert) => (
+                        <AlertBanner
+                            key={alert.id}
+                            severity={alert.severity}
+                            title={alert.title}
+                            description={alert.description}
+                            actionLabel={alert.actionLabel}
+                            actionHref={alert.actionHref}
+                        />
+                    ))}
+                </div>
+            )}
 
-            {/* Sri Lanka Geographic Distribution Map Section */}
-            <SriLankaMapDistribution />
+            <SriLankaMapDistribution
+                provinces={provinces}
+                totalSchoolsCount={kpis.totalSchools}
+                totalStudentsCount={kpis.totalStudents}
+            />
 
-            {/* Main Section: Province Distribution & Recent Activity */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Province Distribution Column */}
                 <div className="lg:col-span-2 bg-white rounded-3xl border border-[#e2e7ee] p-6 shadow-[0_1px_2px_0_rgba(60,64,67,0.06)] flex flex-col justify-between">
                     <div>
                         <div className="flex items-center justify-between mb-4">
                             <div>
                                 <h2 className="text-base font-medium text-[#1f1f1f]">Provincial Distribution</h2>
                                 <p className="text-xs text-[#444746]">
-                                    Student population and participating school count across all 9 provinces.
+                                    Student population and participating school count across Sri Lankan provinces.
                                 </p>
                             </div>
                             <span className="text-xs font-medium px-3 py-1 bg-[#d3e3fd] text-[#041e49] rounded-full">
-                                9 Provinces Active
+                                {provinces.length} Provinces
                             </span>
                         </div>
 
-                        <div className="space-y-3.5">
-                            {mockProvinces.map((prov) => (
-                                <div key={prov.province} className="space-y-1">
-                                    <div className="flex items-center justify-between text-xs">
-                                        <span className="font-medium text-[#1f1f1f]">{prov.province} Province</span>
-                                        <span className="text-[#444746]">
-                                            {prov.schoolCount} schools • {prov.studentCount.toLocaleString()} students ({prov.percentage}%)
-                                        </span>
+                        {provinces.length === 0 ? (
+                            <p className="text-xs text-[#444746] py-6">
+                                No provincial school records returned from the database yet.
+                            </p>
+                        ) : (
+                            <div className="space-y-3.5">
+                                {provinces.map((prov) => (
+                                    <div key={prov.province} className="space-y-1">
+                                        <div className="flex items-center justify-between text-xs">
+                                            <span className="font-medium text-[#1f1f1f]">{prov.province} Province</span>
+                                            <span className="text-[#444746]">
+                                                {prov.schoolCount} schools • {prov.studentCount.toLocaleString()} students ({prov.percentage}%)
+                                            </span>
+                                        </div>
+                                        <div className="w-full bg-[#e2e7ee] h-2 rounded-full overflow-hidden">
+                                            <div
+                                                className="bg-[#0b57d0] h-full rounded-full transition-all duration-500"
+                                                style={{ width: `${Math.min(100, prov.percentage * 3)}%` }}
+                                            />
+                                        </div>
                                     </div>
-                                    <div className="w-full bg-[#e2e7ee] h-2 rounded-full overflow-hidden">
-                                        <div
-                                            className="bg-[#0b57d0] h-full rounded-full transition-all duration-500"
-                                            style={{ width: `${prov.percentage * 3}%` }}
-                                        />
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
+                                ))}
+                            </div>
+                        )}
                     </div>
 
                     <div className="mt-6 pt-4 border-t border-[#eff3f8] flex items-center justify-between text-xs text-[#444746]">
-                        <span>Data source: Student Care Platform Annual Sync</span>
+                        <span>Live data source: Student Care Control Database</span>
                         <Link href="/schools" className="text-[#0b57d0] font-medium hover:underline">
                             View all schools by province →
                         </Link>
                     </div>
                 </div>
 
-                {/* Recent Platform Activity */}
                 <div className="bg-white rounded-3xl border border-[#e2e7ee] p-6 shadow-[0_1px_2px_0_rgba(60,64,67,0.06)] flex flex-col justify-between">
                     <div>
                         <div className="flex items-center justify-between mb-4">
@@ -134,20 +233,24 @@ export default function PlatformDashboardPage() {
                             </Link>
                         </div>
 
-                        <div className="divide-y divide-[#eff3f8]">
-                            {mockRecentActivities.map((act) => (
-                                <div key={act.id} className="py-3 first:pt-0 last:pb-0 text-xs">
-                                    <div className="flex items-center justify-between mb-1">
-                                        <span className="font-medium text-[#1f1f1f]">{act.actorName}</span>
-                                        <span className="text-[#444746]">{act.timestamp}</span>
+                        {activities.length === 0 ? (
+                            <p className="text-xs text-[#444746] py-6">No recent audit events recorded.</p>
+                        ) : (
+                            <div className="divide-y divide-[#eff3f8]">
+                                {activities.map((act) => (
+                                    <div key={act.id} className="py-3 first:pt-0 last:pb-0 text-xs">
+                                        <div className="flex items-center justify-between mb-1">
+                                            <span className="font-medium text-[#1f1f1f]">{act.actorName}</span>
+                                            <span className="text-[#444746]">{act.timestamp}</span>
+                                        </div>
+                                        <p className="text-[#444746] mb-1">{act.description}</p>
+                                        <span className="inline-block px-2.5 py-0.5 bg-[#f0f4f9] text-[#444746] rounded-full text-[10px] font-mono border border-[#e2e7ee]">
+                                            {act.target}
+                                        </span>
                                     </div>
-                                    <p className="text-[#444746] mb-1">{act.description}</p>
-                                    <span className="inline-block px-2.5 py-0.5 bg-[#f0f4f9] text-[#444746] rounded-full text-[10px] font-mono border border-[#e2e7ee]">
-                                        {act.target}
-                                    </span>
-                                </div>
-                            ))}
-                        </div>
+                                ))}
+                            </div>
+                        )}
                     </div>
 
                     <div className="mt-6 pt-4 border-t border-[#eff3f8]">
@@ -155,7 +258,7 @@ export default function PlatformDashboardPage() {
                             href="/schools?filter=Pending"
                             className="w-full py-2.5 px-4 bg-[#d3e3fd] text-[#041e49] hover:bg-[#c2d7fa] rounded-full text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
                         >
-                            <span>Review {pendingSchools.length} Pending School Applications</span>
+                            <span>Review {pendingCount} Pending School Applications</span>
                             <span>→</span>
                         </Link>
                     </div>
