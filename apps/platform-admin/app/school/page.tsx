@@ -8,6 +8,7 @@ import { apiRequest, getSchoolToken, getStoredSchoolUser } from '@/lib/school-ap
 
 export default function SchoolDashboardPage() {
     const [streams, setStreams] = useState<ClassStream[]>([]);
+    const [totalClassesCount, setTotalClassesCount] = useState(0);
     const [studentCount, setStudentCount] = useState(0);
     const [staffCount, setStaffCount] = useState(0);
     const [guardianCount, setGuardianCount] = useState(0);
@@ -36,11 +37,15 @@ export default function SchoolDashboardPage() {
             apiRequest<unknown[]>('/api/v1/staff'),
             apiRequest<unknown[]>('/api/v1/guardians'),
             apiRequest<{ schoolCode?: string; schoolName?: string }>('/api/v1/school-settings'),
-        ]).then(([streamRes, stuRes, staffRes, guardRes, settingsRes]) => {
+            apiRequest<unknown[]>('/api/v1/academics/classes'),
+        ]).then(([streamRes, stuRes, staffRes, guardRes, settingsRes, classesRes]) => {
             if (cancelled) return;
             if (settingsRes.status === 'fulfilled' && settingsRes.value) {
                 if (settingsRes.value.schoolCode) setSchoolCode(settingsRes.value.schoolCode);
                 if (settingsRes.value.schoolName) setSchoolName(settingsRes.value.schoolName);
+            }
+            if (classesRes.status === 'fulfilled' && Array.isArray(classesRes.value)) {
+                setTotalClassesCount(classesRes.value.length);
             }
             if (streamRes.status === 'fulfilled' && Array.isArray(streamRes.value) && streamRes.value.length > 0) {
                 setStreams(
@@ -115,7 +120,7 @@ export default function SchoolDashboardPage() {
                 />
                 <StatCard
                     title="Total Classes"
-                    value={String(streams.length)}
+                    value={String(totalClassesCount || streams.length)}
                     subtitle="Grades 01-13 across 4 mediums"
                     icon={
                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">

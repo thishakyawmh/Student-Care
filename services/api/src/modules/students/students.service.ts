@@ -24,6 +24,11 @@ export async function listStudents(req: Request, query: ListStudentsQuery) {
       conditions.push(`cs.grade_id = $${params.length}`);
     }
 
+    if (query.classStreamId) {
+      params.push(query.classStreamId);
+      conditions.push(`st.class_stream_id = $${params.length}`);
+    }
+
     if (query.status) {
       params.push(query.status);
       conditions.push(`st.status = $${params.length}`);

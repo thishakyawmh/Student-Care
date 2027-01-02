@@ -7,8 +7,9 @@ export const ASSESSMENT_TERMS = ['Term 1', 'Term 2', 'Term 3'] as const;
 export const GRADE_LETTERS = ['A', 'B', 'C', 'S', 'F'] as const;
 
 export const createAssessmentSchema = z.object({
-  academicYearId: z.string().uuid(),
-  gradeId: z.string().uuid(),
+  academicYearId: z.string().uuid().optional(),
+  gradeId: z.string().uuid().optional(),
+  gradeLevel: z.coerce.number().int().min(1).max(13).optional(),
   classStreamId: z.string().uuid().optional(),
   title: z.string().trim().min(2).max(150),
   term: z.enum(ASSESSMENT_TERMS),
@@ -52,16 +53,19 @@ export async function listAssessments(req: Request, term?: string) {
               a.max_marks::float AS "maxMarks",
               a.published, a.published_at AS "publishedAt",
               g.id AS "gradeId", g.name AS "gradeName",
+              cs.id AS "classStreamId", cs.section AS "classSection",
               ay.year_label AS "academicYear",
               COALESCE(AVG(am.marks), 0)::float AS "averageScore",
-              COUNT(am.id)::int AS "markedCount"
+              COUNT(am.id)::int AS "markedCount",
+              0::int AS "submissionProgress"
        FROM assessments a
        JOIN grades g ON g.id = a.grade_id
        JOIN academic_years ay ON ay.id = a.academic_year_id
+       LEFT JOIN class_streams cs ON cs.id = a.class_stream_id
        LEFT JOIN assessment_marks am ON am.assessment_id = a.id
        ${whereClause}
-       GROUP BY a.id, g.id, ay.year_label
-       ORDER BY a.created_at DESC`,
+       GROUP BY a.id, g.id, cs.id, ay.year_label
+       ORDER BY a.created_at DESC, cs.section ASC`,
       params
     );
 
@@ -71,17 +75,51 @@ export async function listAssessments(req: Request, term?: string) {
 
 export async function createAssessment(req: Request, input: CreateAssessmentInput) {
   return withRequestTenant(req, async (client) => {
-    const classesRes = await client.query<{ id: string }>(
-      `SELECT id FROM class_streams
-       WHERE grade_id = $1 AND academic_year_id = $2 AND status = 'ACTIVE'`,
-      [input.gradeId, input.academicYearId]
+    let academicYearId = input.academicYearId;
+    if (!academicYearId) {
+      const yr = await client.query<{ id: string }>(
+        'SELECT id FROM academic_years WHERE is_current = TRUE LIMIT 1'
+      );
+      if (yr.rows.length === 0) {
+        throw createHttpError(400, 'NO_ACADEMIC_YEAR', 'No active academic year found');
+      }
+      academicYearId = yr.rows[0].id;
+    }
+
+    let gradeId = input.gradeId;
+    if (!gradeId) {
+      const gr = input.gradeLevel
+        ? await client.query<{ id: string }>('SELECT id FROM grades WHERE level = $1 LIMIT 1', [
+            input.gradeLevel,
+          ])
+        : await client.query<{ id: string }>('SELECT id FROM grades ORDER BY level ASC LIMIT 1');
+      if (gr.rows.length === 0) {
+        throw createHttpError(400, 'NO_GRADE_FOUND', 'Target grade not found');
+      }
+      gradeId = gr.rows[0].id;
+    }
+
+    let createdByStaffId: string | null = null;
+    if (req.auth?.sub) {
+      const staffRes = await client.query<{ id: string }>(
+        'SELECT id FROM staff WHERE control_user_id = $1 OR id = $1 LIMIT 1',
+        [req.auth.sub]
+      );
+      createdByStaffId = staffRes.rows[0]?.id ?? null;
+    }
+
+    const classesRes = await client.query<{ id: string; section: string }>(
+      `SELECT id, section FROM class_streams
+       WHERE grade_id = $1 AND status = 'ACTIVE'
+       ORDER BY section ASC`,
+      [gradeId]
     );
 
-    const targetClassIds =
-      classesRes.rows.length > 0 ? classesRes.rows.map((r) => r.id) : [null];
+    const targetClasses =
+      classesRes.rows.length > 0 ? classesRes.rows : [{ id: null, section: null }];
 
     const created = [];
-    for (const classStreamId of targetClassIds) {
+    for (const cls of targetClasses) {
       const inserted = await client.query(
         `INSERT INTO assessments (academic_year_id, grade_id, class_stream_id, title, term, subject, max_marks, created_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -90,17 +128,22 @@ export async function createAssessment(req: Request, input: CreateAssessmentInpu
                    title, term, subject, max_marks::float AS "maxMarks",
                    published, created_at AS "createdAt"`,
         [
-          input.academicYearId,
-          input.gradeId,
-          classStreamId,
+          academicYearId,
+          gradeId,
+          cls.id,
           input.title,
           input.term,
           input.subject,
           input.maxMarks,
-          req.auth?.sub ?? null,
+          createdByStaffId,
         ]
       );
-      created.push(inserted.rows[0]);
+      created.push({
+        ...inserted.rows[0],
+        classSection: cls.section,
+        submissionProgress: 0,
+        averageScore: 0,
+      });
     }
 
     return created.length === 1 ? created[0] : created;
