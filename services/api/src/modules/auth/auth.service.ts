@@ -24,6 +24,7 @@ import {
   verifyPassword,
   verifyRefreshToken,
 } from './token.util';
+import { sendParentVerificationEmail } from './email.service';
 
 export interface AuthenticatedUserSummary {
   id: string;
@@ -398,6 +399,7 @@ export async function registerParent(
 ): Promise<
   AuthSessionResponse & {
     requiresEmailVerification: boolean;
+    emailDelivered: boolean;
     devVerificationCode?: string;
   }
 > {
@@ -411,49 +413,68 @@ export async function registerParent(
   const resolvedFullName =
     input.fullName?.trim() || `${resolvedFirstName} ${resolvedLastName}`.trim();
 
-  const { parent, verificationCode } = await dbManager.withControlSchema(async (client) => {
-    const existing = await client.query<{ id: string }>(
-      `SELECT id
-       FROM central_parent_identities
-       WHERE LOWER(email) = LOWER($1)
-          OR ($2::varchar IS NOT NULL AND phone_number = $2)
-       LIMIT 1`,
-      [input.email, input.phoneNumber ?? null]
-    );
-
-    if (existing.rows.length > 0) {
-      throw createAuthServiceError(
-        409,
-        'ACCOUNT_EXISTS',
-        'A parent account with that email or phone number already exists.'
+  const { parent, verificationCode, emailDelivered } = await dbManager.withControlSchema(
+    async (client) => {
+      const existing = await client.query<{ id: string }>(
+        `SELECT id
+         FROM central_parent_identities
+         WHERE LOWER(email) = LOWER($1)
+            OR ($2::varchar IS NOT NULL AND phone_number = $2)
+         LIMIT 1`,
+        [input.email, input.phoneNumber ?? null]
       );
+
+      if (existing.rows.length > 0) {
+        throw createAuthServiceError(
+          409,
+          'ACCOUNT_EXISTS',
+          'A parent account with that email or phone number already exists.'
+        );
+      }
+
+      const inserted = await client.query<ParentIdentityRow>(
+        `INSERT INTO central_parent_identities (
+           first_name, last_name, full_name, email, phone_number, auth_provider, password_hash,
+           is_email_verified, is_active
+         ) VALUES ($1, $2, $3, $4, $5, 'LOCAL', $6, FALSE, TRUE)
+         RETURNING id, full_name, email, phone_number, password_hash, is_email_verified, is_active`,
+        [
+          resolvedFirstName,
+          resolvedLastName,
+          resolvedFullName,
+          input.email.toLowerCase(),
+          input.phoneNumber ?? null,
+          passwordHash,
+        ]
+      );
+
+      const createdParent = inserted.rows[0];
+      const otpCode = await createParentVerificationCode(
+        client,
+        createdParent.id,
+        'EMAIL_VERIFY'
+      );
+
+      let delivered = false;
+      try {
+        const delivery = await sendParentVerificationEmail({
+          to: createdParent.email,
+          fullName: createdParent.full_name ?? resolvedFullName,
+          code: otpCode,
+          purpose: 'EMAIL_VERIFY',
+        });
+        delivered = delivery.delivered;
+      } catch {
+        throw createAuthServiceError(
+          502,
+          'EMAIL_DELIVERY_FAILED',
+          'Could not send the verification email. Check the server SMTP settings and Gmail App Password.'
+        );
+      }
+
+      return { parent: createdParent, verificationCode: otpCode, emailDelivered: delivered };
     }
-
-    const inserted = await client.query<ParentIdentityRow>(
-      `INSERT INTO central_parent_identities (
-         first_name, last_name, full_name, email, phone_number, auth_provider, password_hash,
-         is_email_verified, is_active
-       ) VALUES ($1, $2, $3, $4, $5, 'LOCAL', $6, FALSE, TRUE)
-       RETURNING id, full_name, email, phone_number, password_hash, is_email_verified, is_active`,
-      [
-        resolvedFirstName,
-        resolvedLastName,
-        resolvedFullName,
-        input.email.toLowerCase(),
-        input.phoneNumber ?? null,
-        passwordHash,
-      ]
-    );
-
-    const createdParent = inserted.rows[0];
-    const otpCode = await createParentVerificationCode(
-      client,
-      createdParent.id,
-      'EMAIL_VERIFY'
-    );
-
-    return { parent: createdParent, verificationCode: otpCode };
-  });
+  );
 
   const permissions = ['parent:self'];
   const context: AuthContext = {
@@ -469,7 +490,10 @@ export async function registerParent(
   return {
     ...tokens,
     requiresEmailVerification: true,
-    ...(env.NODE_ENV !== 'production' ? { devVerificationCode: verificationCode } : {}),
+    emailDelivered,
+    ...(!emailDelivered && env.NODE_ENV !== 'production'
+      ? { devVerificationCode: verificationCode }
+      : {}),
     user: {
       id: parent.id,
       email: parent.email,
@@ -551,10 +575,15 @@ export async function verifyParentEmail(
  */
 export async function resendParentVerificationCode(
   input: ParentEmailOnlyInput
-): Promise<{ sent: boolean; devVerificationCode?: string }> {
+): Promise<{ sent: boolean; emailDelivered?: boolean; devVerificationCode?: string }> {
   return dbManager.withControlSchema(async (client) => {
-    const parentRes = await client.query<{ id: string; is_email_verified: boolean }>(
-      `SELECT id, is_email_verified
+    const parentRes = await client.query<{
+      id: string;
+      email: string;
+      full_name: string | null;
+      is_email_verified: boolean;
+    }>(
+      `SELECT id, email, full_name, is_email_verified
        FROM central_parent_identities
        WHERE LOWER(email) = LOWER($1)
        LIMIT 1`,
@@ -567,9 +596,29 @@ export async function resendParentVerificationCode(
     }
 
     const code = await createParentVerificationCode(client, parent.id, 'EMAIL_VERIFY');
+    let emailDelivered = false;
+    try {
+      const delivery = await sendParentVerificationEmail({
+        to: parent.email,
+        fullName: parent.full_name,
+        code,
+        purpose: 'EMAIL_VERIFY',
+      });
+      emailDelivered = delivery.delivered;
+    } catch {
+      throw createAuthServiceError(
+        502,
+        'EMAIL_DELIVERY_FAILED',
+        'Could not resend the verification email. Check the server SMTP settings and Gmail App Password.'
+      );
+    }
+
     return {
       sent: true,
-      ...(env.NODE_ENV !== 'production' ? { devVerificationCode: code } : {}),
+      emailDelivered,
+      ...(!emailDelivered && env.NODE_ENV !== 'production'
+        ? { devVerificationCode: code }
+        : {}),
     };
   });
 }
@@ -579,10 +628,15 @@ export async function resendParentVerificationCode(
  */
 export async function requestParentPasswordReset(
   input: ParentEmailOnlyInput
-): Promise<{ sent: boolean; devResetCode?: string }> {
+): Promise<{ sent: boolean; emailDelivered?: boolean; devResetCode?: string }> {
   return dbManager.withControlSchema(async (client) => {
-    const parentRes = await client.query<{ id: string; is_active: boolean }>(
-      `SELECT id, is_active
+    const parentRes = await client.query<{
+      id: string;
+      email: string;
+      full_name: string | null;
+      is_active: boolean;
+    }>(
+      `SELECT id, email, full_name, is_active
        FROM central_parent_identities
        WHERE LOWER(email) = LOWER($1)
        LIMIT 1`,
@@ -595,9 +649,27 @@ export async function requestParentPasswordReset(
     }
 
     const code = await createParentVerificationCode(client, parent.id, 'PASSWORD_RESET');
+    let emailDelivered = false;
+    try {
+      const delivery = await sendParentVerificationEmail({
+        to: parent.email,
+        fullName: parent.full_name,
+        code,
+        purpose: 'PASSWORD_RESET',
+      });
+      emailDelivered = delivery.delivered;
+    } catch {
+      throw createAuthServiceError(
+        502,
+        'EMAIL_DELIVERY_FAILED',
+        'Could not send the password reset email. Check the server SMTP settings and Gmail App Password.'
+      );
+    }
+
     return {
       sent: true,
-      ...(env.NODE_ENV !== 'production' ? { devResetCode: code } : {}),
+      emailDelivered,
+      ...(!emailDelivered && env.NODE_ENV !== 'production' ? { devResetCode: code } : {}),
     };
   });
 }

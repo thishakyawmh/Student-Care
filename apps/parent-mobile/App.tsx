@@ -189,38 +189,10 @@ export default function App() {
     );
   }
 
-  if (!activeChild) {
-    return (
-      <SafeAreaView style={styles.safeArea}>
-        <ExpoStatusBar style="dark" />
-        <View style={styles.emptyPortalBox}>
-          <MaterialIcons name="person-add-alt-1" size={40} color={colors.primary} />
-          <Text style={styles.emptyPortalTitle}>No Linked Students</Text>
-          <Text style={styles.emptyPortalSub}>
-            Link your child using your School ID, Admission Number, and NIC to view live records.
-          </Text>
-          <TouchableOpacity
-            style={styles.emptyPortalBtn}
-            onPress={() => {
-              setOpenLinkChildOnProfile(true);
-              setShowProfileScreen(true);
-            }}
-          >
-            <Text style={styles.emptyPortalBtnText}>Link a Student</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.emptyPortalSecondaryBtn}
-            onPress={async () => {
-              await logoutParentAccount();
-              setIsAuthenticated(false);
-            }}
-          >
-            <Text style={styles.emptyPortalSecondaryText}>Sign Out</Text>
-          </TouchableOpacity>
-        </View>
-      </SafeAreaView>
-    );
-  }
+  const openLinkStudentFlow = () => {
+    setOpenLinkChildOnProfile(true);
+    setShowProfileScreen(true);
+  };
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -234,6 +206,7 @@ export default function App() {
             notices={notices}
             onOpenChildSwitcher={() => setShowChildSwitcher(true)}
             onOpenProfile={() => setShowProfileScreen(true)}
+            onLinkStudent={openLinkStudentFlow}
             onNavigateTab={(tab) => setActiveTab(tab)}
           />
         )}
@@ -241,20 +214,24 @@ export default function App() {
           <AttendanceScreen
             child={activeChild}
             onOpenProfile={() => setShowProfileScreen(true)}
+            onLinkStudent={openLinkStudentFlow}
           />
         )}
         {activeTab === 'RESULTS' && (
           <ResultsScreen
             child={activeChild}
             onOpenProfile={() => setShowProfileScreen(true)}
+            onLinkStudent={openLinkStudentFlow}
           />
         )}
         {activeTab === 'NOTICES' && (
           <NoticesScreen
             notices={notices}
+            hasLinkedChild={Boolean(activeChild)}
             onMarkRead={handleMarkNoticeRead}
             onMarkAllRead={handleMarkAllNoticesRead}
             onOpenProfile={() => setShowProfileScreen(true)}
+            onLinkStudent={openLinkStudentFlow}
           />
         )}
       </View>
@@ -393,43 +370,5 @@ const styles = StyleSheet.create({
   tabLabelInactive: {
     fontFamily: m3FontFamily.medium,
     color: colors.onSurfaceVariant,
-  },
-  emptyPortalBox: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 28,
-    gap: 10,
-  },
-  emptyPortalTitle: {
-    fontFamily: m3FontFamily.bold,
-    fontSize: 20,
-    color: colors.onSurface,
-  },
-  emptyPortalSub: {
-    fontFamily: m3FontFamily.regular,
-    fontSize: 13,
-    color: colors.onSurfaceVariant,
-    textAlign: 'center',
-    marginBottom: 8,
-  },
-  emptyPortalBtn: {
-    backgroundColor: colors.primary,
-    borderRadius: m3Shape.full,
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-  },
-  emptyPortalBtnText: {
-    fontFamily: m3FontFamily.semiBold,
-    fontSize: 14,
-    color: colors.onPrimary,
-  },
-  emptyPortalSecondaryBtn: {
-    paddingVertical: 10,
-  },
-  emptyPortalSecondaryText: {
-    fontFamily: m3FontFamily.semiBold,
-    fontSize: 13,
-    color: colors.primary,
   },
 });

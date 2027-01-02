@@ -4,6 +4,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { m3Shape, m3Typography, m3FontFamily } from '../theme/tokens';
 import { LinkedChild } from '../types/parent-types';
+import { getParentSession } from '../services/parent-api';
 
 interface MaterialTopBarProps {
   title: string;
@@ -29,6 +30,16 @@ export const MaterialTopBar: React.FC<MaterialTopBarProps> = ({
   onOpenProfile,
   rightAction,
 }) => {
+  const fullName = getParentSession()?.user?.fullName || '';
+  const accountInitials =
+    fullName
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((p) => p[0])
+      .join('')
+      .toUpperCase() || 'SC';
+
   return (
     <View style={styles.container}>
       <View style={styles.topRow}>
@@ -49,7 +60,7 @@ export const MaterialTopBar: React.FC<MaterialTopBarProps> = ({
               accessibilityRole="button"
               accessibilityLabel="Open caregiver profile and settings"
             >
-              <Text style={styles.accountInitials}>SS</Text>
+              <Text style={styles.accountInitials}>{accountInitials}</Text>
             </TouchableOpacity>
           ) : null}
         </View>
