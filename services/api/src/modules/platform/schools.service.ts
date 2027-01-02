@@ -6,6 +6,7 @@ import type {
 } from '@student-care/shared-types';
 import { dbManager } from '../../database/connection-manager';
 import { createHttpError } from '../../utils/http';
+import { hashPassword } from '../auth/token.util';
 import {
   type ProvisionExecutionResult,
   listProvisioningJobs,
@@ -35,7 +36,20 @@ export const createSchoolSchema = z.object({
   timezone: z.string().trim().min(2).max(50).default('Asia/Colombo'),
   adminEmail: z.string().trim().toLowerCase().email('Valid primary administrator email is required.'),
   adminFullName: z.string().trim().min(2).max(255),
+  adminPassword: z
+    .string()
+    .min(8, 'Administrator password must be at least 8 characters long.')
+    .max(128, 'Administrator password must not exceed 128 characters.')
+    .optional(),
   autoProvision: z.boolean().default(true),
+});
+
+export const updateSchoolAdminPasswordSchema = z.object({
+  newPassword: z
+    .string()
+    .min(8, 'Password must be at least 8 characters long.')
+    .max(128, 'Password must not exceed 128 characters.'),
+  adminEmail: z.string().trim().toLowerCase().email('Valid email address is required.').optional(),
 });
 
 export const updateSchoolStatusSchema = z.object({
@@ -53,6 +67,7 @@ export const schoolListQuerySchema = z.object({
 
 export type CreateSchoolInput = z.infer<typeof createSchoolSchema>;
 export type UpdateSchoolStatusInput = z.infer<typeof updateSchoolStatusSchema>;
+export type UpdateSchoolAdminPasswordInput = z.infer<typeof updateSchoolAdminPasswordSchema>;
 export type SchoolListFilters = z.infer<typeof schoolListQuerySchema>;
 
 export interface SchoolRegistryDetail extends SchoolRegistryEntry {
@@ -215,6 +230,7 @@ export async function registerAndProvisionSchool(
     schoolId,
     adminEmail: input.adminEmail,
     adminFullName: input.adminFullName,
+    adminPassword: input.adminPassword,
     createdByAdminId: adminId,
   });
 
@@ -256,11 +272,18 @@ export async function listSchools(
   });
 }
 
+export interface SchoolPrimaryAdminSummary {
+  email: string;
+  fullName: string;
+  isActive: boolean;
+}
+
 /**
- * Fetches detailed registry metadata and recent provisioning jobs for a single school.
+ * Fetches detailed registry metadata, primary portal admin info, and recent provisioning jobs.
  */
 export async function getSchoolById(schoolId: string): Promise<{
   school: SchoolRegistryDetail;
+  primaryAdmin: SchoolPrimaryAdminSummary | null;
   jobs: ProvisioningJobSummary[];
 }> {
   const school = await dbManager.withControlSchema(async (client) => {
@@ -282,8 +305,147 @@ export async function getSchoolById(schoolId: string): Promise<{
     return mapSchoolRow(row);
   });
 
+  let primaryAdmin: SchoolPrimaryAdminSummary | null = null;
+  try {
+    primaryAdmin = await dbManager.withSchoolSchema(schoolId, async (client) => {
+      const existsRes = await client.query<{ exists: boolean }>(
+        `SELECT to_regclass('users') IS NOT NULL AS exists`
+      );
+      if (!existsRes.rows[0]?.exists) return null;
+      const userRes = await client.query<{
+        email: string;
+        full_name: string;
+        is_active: boolean;
+      }>(
+        `SELECT email, full_name, is_active
+         FROM users
+         ORDER BY is_primary_admin DESC, created_at ASC
+         LIMIT 1`
+      );
+      const u = userRes.rows[0];
+      return u ? { email: u.email, fullName: u.full_name, isActive: u.is_active } : null;
+    });
+  } catch {
+    primaryAdmin = null;
+  }
+
   const jobs = (await listProvisioningJobs({ schoolId })).slice(0, 10);
-  return { school, jobs };
+  return { school, primaryAdmin, jobs };
+}
+
+/**
+ * Sets or resets a school administrator's login password directly from Platform Admin.
+ * Activates the account if inactive and records an audit event.
+ */
+export async function updateSchoolAdminPassword(
+  schoolId: string,
+  input: UpdateSchoolAdminPasswordInput,
+  actorAdminId: string
+): Promise<{ email: string; fullName: string; isActive: boolean }> {
+  const school = await dbManager.withControlSchema(async (client) => {
+    const res = await client.query<{
+      id: string;
+      name: string;
+      contact_email: string;
+      status: SchoolStatus;
+    }>(
+      `SELECT id, name, contact_email, status
+       FROM schools
+       WHERE id = $1
+       LIMIT 1`,
+      [schoolId]
+    );
+    const row = res.rows[0] ?? null;
+    if (!row) {
+      throw createHttpError(404, 'SCHOOL_NOT_FOUND', `School '${schoolId}' not found.`);
+    }
+    if (row.status === 'ARCHIVED') {
+      throw createHttpError(400, 'SCHOOL_ARCHIVED', 'Cannot update credentials for an archived school.');
+    }
+    return row;
+  });
+
+  const passwordHash = await hashPassword(input.newPassword);
+
+  const updatedAdmin = await dbManager.withSchoolSchema(schoolId, async (client) => {
+    const usersExists = await client.query<{ exists: boolean }>(
+      `SELECT to_regclass('users') IS NOT NULL AS exists`
+    );
+    if (!usersExists.rows[0]?.exists) {
+      throw createHttpError(
+        409,
+        'SCHOOL_NOT_PROVISIONED',
+        'School schema does not contain user accounts yet. Provision the school first.'
+      );
+    }
+
+    const targetRes = input.adminEmail
+      ? await client.query<{ id: string; email: string; full_name: string }>(
+          `SELECT id, email, full_name
+           FROM users
+           WHERE LOWER(email) = LOWER($1)
+           LIMIT 1`,
+          [input.adminEmail]
+        )
+      : await client.query<{ id: string; email: string; full_name: string }>(
+          `SELECT id, email, full_name
+           FROM users
+           ORDER BY is_primary_admin DESC, created_at ASC
+           LIMIT 1`
+        );
+
+    const existingUser = targetRes.rows[0] ?? null;
+
+    if (existingUser) {
+      const upd = await client.query<{ email: string; full_name: string; is_active: boolean }>(
+        `UPDATE users
+         SET password_hash = $1,
+             is_active = TRUE,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = $2
+         RETURNING email, full_name, is_active`,
+        [passwordHash, existingUser.id]
+      );
+      return upd.rows[0];
+    }
+
+    const fallbackEmail = (input.adminEmail || school.contact_email).trim().toLowerCase();
+    const inserted = await client.query<{ id: string; email: string; full_name: string; is_active: boolean }>(
+      `INSERT INTO users (
+         staff_id, email, password_hash, full_name, is_primary_admin, is_active
+       ) VALUES ('EMP-ADMIN-001', $1, $2, $3, TRUE, TRUE)
+       RETURNING id, email, full_name, is_active`,
+      [fallbackEmail, passwordHash, `${school.name} Administrator`]
+    );
+
+    const rolesExists = await client.query<{ exists: boolean }>(
+      `SELECT to_regclass('user_roles') IS NOT NULL AND to_regclass('roles') IS NOT NULL AS exists`
+    );
+    if (rolesExists.rows[0]?.exists) {
+      await client.query(
+        `INSERT INTO user_roles (user_id, role_id)
+         SELECT $1, id FROM roles WHERE name = 'Main Administrator'
+         ON CONFLICT DO NOTHING`,
+        [inserted.rows[0].id]
+      );
+    }
+
+    return inserted.rows[0];
+  });
+
+  await dbManager.withControlSchema(async (client) => {
+    await client.query(
+      `INSERT INTO control_audit_logs (admin_id, action, target_school_id, details)
+       VALUES ($1, 'SCHOOL_ADMIN_PASSWORD_UPDATED', $2, $3::jsonb)`,
+      [actorAdminId, schoolId, JSON.stringify({ targetEmail: updatedAdmin.email })]
+    );
+  });
+
+  return {
+    email: updatedAdmin.email,
+    fullName: updatedAdmin.full_name,
+    isActive: updatedAdmin.is_active,
+  };
 }
 
 /**

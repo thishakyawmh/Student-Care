@@ -15,6 +15,8 @@ import {
   listSchools,
   registerAndProvisionSchool,
   schoolListQuerySchema,
+  updateSchoolAdminPassword,
+  updateSchoolAdminPasswordSchema,
   updateSchoolStatus,
   updateSchoolStatusSchema,
 } from '../../modules/platform/schools.service';
@@ -90,6 +92,20 @@ platformRouter.patch(
     const input = parseWithSchema(updateSchoolStatusSchema, req.body);
     const updated = await updateSchoolStatus(req.params.schoolId, input, req.auth!.sub);
     sendSuccess(res, 200, updated, 'School status updated.');
+  })
+);
+
+platformRouter.patch(
+  '/schools/:schoolId/admin-password',
+  requirePermission('platform:schools:write'),
+  asyncHandler(async (req, res) => {
+    const input = parseWithSchema(updateSchoolAdminPasswordSchema, req.body);
+    const updated = await updateSchoolAdminPassword(
+      req.params.schoolId,
+      input,
+      req.auth!.sub
+    );
+    sendSuccess(res, 200, updated, 'School administrator password updated.');
   })
 );
 
