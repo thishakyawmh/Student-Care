@@ -3,11 +3,12 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { BackButton } from '@/components/BackButton';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { apiRequest } from '@/lib/school-api-client';
 import { ClassStream, StudentExamMark } from '@/lib/types/school-types';
 
 export default function MarkEntryPage() {
+  const router = useRouter();
   const params = useParams<{ id: string }>();
   const assessmentId = params?.id ?? '';
 
@@ -77,6 +78,9 @@ export default function MarkEntryPage() {
         }),
       });
       setSavedMessage(`Saved ${marksList.length} mark records for ${selectedSubject}.`);
+      setTimeout(() => {
+        router.push('/school/assessments');
+      }, 600);
     } catch (err) {
       setWarningMessage(err instanceof Error ? err.message : 'Failed to save marks.');
     }
@@ -128,12 +132,12 @@ export default function MarkEntryPage() {
       )}
 
       {savedMessage && (
-        <div className="p-3.5 bg-[#d3e3fd] text-[#041e49] text-xs font-medium rounded-2xl border border-[#c2d7fa] flex items-center justify-between">
+        <div className="p-3.5 bg-[#e6f4ea] text-[#137333] text-xs font-medium rounded-2xl border border-[#ceead6] flex items-center justify-between">
           <span>{savedMessage}</span>
           <button
             type="button"
             onClick={() => setSavedMessage(null)}
-            className="text-[#0b57d0]"
+            className="text-[#137333]"
           >
             ✕
           </button>
