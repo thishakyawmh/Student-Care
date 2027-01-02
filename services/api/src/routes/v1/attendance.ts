@@ -16,6 +16,8 @@ import {
     getStudentHistory,
 } from '../../modules/attendance/attendance.service';
 import { asyncHandler, sendSuccess } from '../../utils/http';
+import { rollCallSubmitSchema } from '../../modules/attendance/attendance.schema';
+import { listMyAssignedClasses, submitRollCall } from '../../modules/attendance/roll-call.service';
 
 const router = Router();
 
@@ -54,6 +56,23 @@ router.get(
         const query = parseWithSchema(monthlyCalendarQuerySchema, req.query);
         const result = await getMonthlyCalendar(req, String(req.params.studentId), query);
         sendSuccess(res, 200, result);
+    })
+);
+
+router.post(
+    '/roll-call',
+    asyncHandler(async (req, res) => {
+        const input = parseWithSchema(rollCallSubmitSchema, req.body);
+        const result = await submitRollCall(req, input);
+        sendSuccess(res, 200, result);
+    })
+);
+
+router.get(
+    '/my-classes',
+    asyncHandler(async (req, res) => {
+        const classes = await listMyAssignedClasses(req);
+        sendSuccess(res, 200, classes);
     })
 );
 
