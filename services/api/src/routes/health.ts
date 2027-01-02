@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { ApiResponse, HealthCheckResponse } from '@student-care/shared-types';
 import { env } from '../config/env';
+import { dbManager } from '../database/connection-manager';
 
 export const healthRouter = Router();
 
@@ -22,4 +23,31 @@ healthRouter.get('/', (_req: Request, res: Response) => {
   };
 
   res.status(200).json(response);
+});
+
+healthRouter.get('/db', async (_req: Request, res: Response) => {
+  try {
+    const start = Date.now();
+    await dbManager.withControlSchema(async (client) => {
+      await client.query('SELECT 1');
+    });
+    res.status(200).json({
+      success: true,
+      data: {
+        status: 'connected',
+        controlSchema: env.DB_SCHEMA_CONTROL,
+        latencyMs: Date.now() - start,
+      },
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    res.status(503).json({
+      success: false,
+      error: {
+        code: 'DB_UNAVAILABLE',
+        message: err instanceof Error ? err.message : 'Database connection check failed.',
+      },
+      timestamp: new Date().toISOString(),
+    });
+  }
 });
