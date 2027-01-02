@@ -11,8 +11,13 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-    title: 'Student Care — Platform Administrator Portal',
+    title: 'Student Care | Platform Administrator Portal',
     description: 'National school governance and platform administration portal for Sri Lankan schools.',
+    icons: {
+        icon: '/logo.png',
+        shortcut: '/logo.png',
+        apple: '/logo.png',
+    },
 };
 
 export default function RootLayout({

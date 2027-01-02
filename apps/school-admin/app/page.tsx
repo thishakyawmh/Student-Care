@@ -1,11 +1,73 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { StatCard } from '@student-care/shared-ui';
 import { mockClassStreams } from '@/lib/mock-data/school-data';
+import { apiRequest, getSchoolToken, getStoredSchoolUser } from '@/lib/api-client';
 
 export default function SchoolDashboardPage() {
+    const [streams, setStreams] = useState(mockClassStreams);
+    const [studentCount, setStudentCount] = useState(3450);
+    const [staffCount, setStaffCount] = useState(142);
+    const [guardianCount, setGuardianCount] = useState(3180);
+    const [schoolName, setSchoolName] = useState('Ananda College, Colombo 10');
+    const [schoolCode, setSchoolCode] = useState('COL-ANANDA-01');
+
+    useEffect(() => {
+        const stored = getStoredSchoolUser();
+        if (stored?.schoolName) setSchoolName(stored.schoolName);
+        if (stored?.schoolId) setSchoolCode(stored.schoolId);
+        if (!getSchoolToken()) {
+            const hasDemo =
+                typeof window !== 'undefined' &&
+                window.sessionStorage.getItem('sc_school_demo') === '1';
+            if (!hasDemo && typeof window !== 'undefined') {
+                window.location.replace('/login?portal=school');
+            }
+            return;
+        }
+
+        let cancelled = false;
+        Promise.allSettled([
+            apiRequest<Array<{ classStreamId?: string; id?: string; grade?: string; section: string; classTeacher?: string; totalStudents: number; presentCount?: number; presentToday?: number; attendanceRate?: number }>>('/api/v1/attendance/stream-metrics'),
+            apiRequest<unknown[]>('/api/v1/students'),
+            apiRequest<unknown[]>('/api/v1/staff'),
+            apiRequest<unknown[]>('/api/v1/guardians'),
+        ]).then(([streamRes, stuRes, staffRes, guardRes]) => {
+            if (cancelled) return;
+            if (streamRes.status === 'fulfilled' && Array.isArray(streamRes.value) && streamRes.value.length > 0) {
+                setStreams(
+                    streamRes.value.slice(0, 8).map((s, idx) => {
+                        const present = s.presentCount ?? s.presentToday ?? 0;
+                        const total = s.totalStudents || 1;
+                        return {
+                            id: s.classStreamId || s.id || `cls-${idx}`,
+                            grade: s.grade || 'Class',
+                            section: s.section,
+                            room: `Room ${idx + 1}`,
+                            classTeacher: s.classTeacher || 'Assigned Teacher',
+                            totalStudents: s.totalStudents,
+                            presentToday: present,
+                            attendanceRate: s.attendanceRate ?? Math.round((present / total) * 1000) / 10,
+                        };
+                    })
+                );
+            }
+            if (stuRes.status === 'fulfilled' && Array.isArray(stuRes.value)) {
+                setStudentCount(stuRes.value.length);
+            }
+            if (staffRes.status === 'fulfilled' && Array.isArray(staffRes.value)) {
+                setStaffCount(staffRes.value.length);
+            }
+            if (guardRes.status === 'fulfilled' && Array.isArray(guardRes.value)) {
+                setGuardianCount(guardRes.value.length);
+            }
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, []);
     return (
         <div className="space-y-8">
             {/* Page Header */}
@@ -14,11 +76,11 @@ export default function SchoolDashboardPage() {
                     <div className="flex items-center gap-2.5">
                         <h1 className="text-[26px] font-medium text-[#1f1f1f] tracking-tight">Dashboard</h1>
                         <span className="text-xs font-medium px-3 py-1 rounded-full bg-[#d3e3fd] text-[#041e49]">
-                            COL-ANANDA-01
+                            {schoolCode}
                         </span>
                     </div>
                     <p className="text-sm text-[#444746] mt-0.5">
-                        Ananda College, Colombo 10 • Today: {new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+                        {schoolName} • Today: {new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
                     </p>
                 </div>
             </div>
@@ -27,7 +89,7 @@ export default function SchoolDashboardPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <StatCard
                     title="Total Students"
-                    value="3,450"
+                    value={studentCount.toLocaleString()}
                     subtitle="3,280 present today (95.1%)"
                     icon={
                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -37,7 +99,7 @@ export default function SchoolDashboardPage() {
                 />
                 <StatCard
                     title="Total Staff"
-                    value="142"
+                    value={String(staffCount)}
                     subtitle="128 academic, 14 administrative"
                     icon={
                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -47,7 +109,7 @@ export default function SchoolDashboardPage() {
                 />
                 <StatCard
                     title="Total Classes"
-                    value="78"
+                    value={String(streams.length)}
                     subtitle="Grades 01-13 across 4 mediums"
                     icon={
                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -57,7 +119,7 @@ export default function SchoolDashboardPage() {
                 />
                 <StatCard
                     title="Parental Accounts Linked"
-                    value="3,180"
+                    value={guardianCount.toLocaleString()}
                     subtitle="92.2% guardian coverage"
                     icon={
                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -83,7 +145,7 @@ export default function SchoolDashboardPage() {
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                        {mockClassStreams.map((cls) => {
+                        {streams.map((cls) => {
                             const radius = 26;
                             const circumference = 2 * Math.PI * radius;
                             const dashOffset = circumference * (1 - Math.min(100, Math.max(0, cls.attendanceRate)) / 100);

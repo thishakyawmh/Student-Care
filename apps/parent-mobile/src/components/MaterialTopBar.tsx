@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { m3Shape, m3Typography, m3FontFamily } from '../theme/tokens';
-import { LinkedChild } from '../mock/parent-mock-data';
+import { LinkedChild } from '../types/parent-types';
 
 interface MaterialTopBarProps {
   title: string;

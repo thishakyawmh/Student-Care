@@ -1,11 +1,21 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { DataTable, Column, StatusChip, ConfirmationModal, InputField } from '@student-care/shared-ui';
-import { mockPlatformUsers, PlatformUserItem } from '@/lib/mock-data/platform-data';
+import { PlatformUserItem } from '@/lib/types/platform-types';
+import { getPlatformToken, platformApiRequest } from '@/lib/api-client';
+
+interface ApiPlatformAdmin {
+  id: string;
+  email: string;
+  fullName: string;
+  role: string;
+  isActive: boolean;
+  lastLoginAt?: string;
+}
 
 export default function PlatformUsersPage() {
-  const [users, setUsers] = useState<PlatformUserItem[]>(mockPlatformUsers);
+  const [users, setUsers] = useState<PlatformUserItem[]>([]);
   const [search, setSearch] = useState('');
   const [selectedRole, setSelectedRole] = useState('ALL');
   const [showInviteModal, setShowInviteModal] = useState(false);
@@ -13,6 +23,36 @@ export default function PlatformUsersPage() {
   const [manageRole, setManageRole] = useState<PlatformUserItem['role']>('PLATFORM_ADMIN');
   const [manageStatus, setManageStatus] = useState<PlatformUserItem['status']>('ACTIVE');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!getPlatformToken()) return;
+    let cancelled = false;
+    platformApiRequest<ApiPlatformAdmin[]>('/api/v1/platform/users')
+      .then((rows) => {
+        if (!cancelled && Array.isArray(rows)) {
+          setUsers(
+            rows.map((u) => ({
+              id: u.id,
+              name: u.fullName,
+              email: u.email,
+              role: (u.role as PlatformUserItem['role']) || 'PLATFORM_ADMIN',
+              status: u.isActive ? 'ACTIVE' : 'SUSPENDED',
+              phone: '—',
+              department: 'Platform Administration',
+              lastActive: u.lastLoginAt
+                ? new Date(u.lastLoginAt).toLocaleDateString('en-GB')
+                : 'Active',
+            }))
+          );
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setUsers([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Invite Form State
   const [inviteName, setInviteName] = useState('');
@@ -33,11 +73,52 @@ export default function PlatformUsersPage() {
     return matchesSearch && matchesRole;
   });
 
-  const handleSendInvite = (e: React.FormEvent) => {
+  const handleSendInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inviteName.trim() || !inviteEmail.trim() || !inviteEmail.includes('@')) {
       setInviteError('Please provide a valid full name and work email address.');
       return;
+    }
+
+    if (getPlatformToken()) {
+      try {
+        const created = await platformApiRequest<ApiPlatformAdmin>('/api/v1/platform/users', {
+          method: 'POST',
+          body: JSON.stringify({
+            email: inviteEmail.trim(),
+            fullName: inviteName.trim(),
+            role: inviteRole,
+            permissions:
+              inviteRole === 'SUPER_ADMIN'
+                ? ['*']
+                : ['platform:dashboard:read', 'platform:schools:read', 'platform:schools:write'],
+            password: 'TempAdmin@2026!',
+          }),
+        });
+        const newUser: PlatformUserItem = {
+          id: created.id,
+          name: created.fullName,
+          email: created.email,
+          role: (created.role as PlatformUserItem['role']) || inviteRole,
+          status: created.isActive ? 'ACTIVE' : 'INVITED',
+          phone: invitePhone.trim() || '+94 77 000 0000',
+          department: inviteDept.trim() || 'Platform Administration',
+          lastActive: 'Created just now',
+        };
+        setUsers([newUser, ...users]);
+        setShowInviteModal(false);
+        setInviteName('');
+        setInviteEmail('');
+        setInviteDept('');
+        setInvitePhone('');
+        setInviteError('');
+        setToastMessage(`Platform admin created for ${newUser.email}`);
+        setTimeout(() => setToastMessage(null), 4000);
+        return;
+      } catch (err) {
+        setInviteError(err instanceof Error ? err.message : 'Failed to create administrator.');
+        return;
+      }
     }
 
     const newUser: PlatformUserItem = {
@@ -403,7 +484,26 @@ export default function PlatformUsersPage() {
               </button>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
+                  if (getPlatformToken()) {
+                    try {
+                      await platformApiRequest(
+                        `/api/v1/platform/users/${encodeURIComponent(managingUser.id)}/access`,
+                        {
+                          method: 'PATCH',
+                          body: JSON.stringify({
+                            role: manageRole,
+                            isActive: manageStatus === 'ACTIVE',
+                          }),
+                        }
+                      );
+                    } catch (err) {
+                      setToastMessage(err instanceof Error ? err.message : 'Failed to update permissions.');
+                      setManagingUser(null);
+                      setTimeout(() => setToastMessage(null), 4000);
+                      return;
+                    }
+                  }
                   setUsers((prev) =>
                     prev.map((item) =>
                       item.id === managingUser.id ? { ...item, role: manageRole, status: manageStatus } : item

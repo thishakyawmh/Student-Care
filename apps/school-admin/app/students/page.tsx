@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
 import { DataTable, Column, StatusChip, InputField } from '@student-care/shared-ui';
 import { mockStudents, StudentRecord } from '@/lib/mock-data/school-data';
+import { apiRequest, getSchoolToken } from '@/lib/api-client';
 
 export default function StudentsDirectoryPage() {
     const [students, setStudents] = useState<StudentRecord[]>(mockStudents);
@@ -22,6 +23,42 @@ export default function StudentsDirectoryPage() {
     const [newGuardianPhone, setNewGuardianPhone] = useState('');
     const [formError, setFormError] = useState('');
     const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!getSchoolToken()) return;
+        apiRequest<Array<{ id: string; admissionNo: string; name: string; gender?: string; gradeName?: string; section?: string; rollNo?: number | string; dob?: string; guardianName?: string; guardianPhone?: string; status?: string }>>('/api/v1/students')
+            .then((rows) => {
+                if (Array.isArray(rows) && rows.length > 0) {
+                    setStudents(
+                        rows.map((s) => ({
+                            id: s.id,
+                            admissionNo: s.admissionNo,
+                            name: s.name,
+                            gender: s.gender === 'FEMALE' ? 'FEMALE' : 'MALE',
+                            grade: s.gradeName || 'Grade 04',
+                            section: s.section || '04B',
+                            rollNo: Number(s.rollNo) || 1,
+                            dob: s.dob || '2016-01-01',
+                            guardianName: s.guardianName || 'Guardian',
+                            guardianPhone: s.guardianPhone || '+94 77 000 0000',
+                            guardianRelation: 'Guardian',
+                            address: 'Sri Lanka',
+                            attendanceRate: 95,
+                            todayStatus: 'PRESENT',
+                            status:
+                                s.status === 'SUSPENDED'
+                                    ? 'SUSPENDED'
+                                    : s.status === 'TRANSFERRED'
+                                    ? 'TRANSFERRED'
+                                    : 'ACTIVE',
+                        }))
+                    );
+                }
+            })
+            .catch(() => {
+                // Keep offline fallback
+            });
+    }, []);
 
     const filteredStudents = useMemo(() => {
         return students.filter((stu) => {
@@ -43,15 +80,36 @@ export default function StudentsDirectoryPage() {
         return filteredStudents.slice(start, start + itemsPerPage);
     }, [filteredStudents, currentPage]);
 
-    const handleAddStudent = (e: React.FormEvent) => {
+    const handleAddStudent = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!newName.trim() || !newAdmissionNo.trim() || !newGuardianName.trim() || !newGuardianPhone.trim()) {
             setFormError('Please fill in all required fields.');
             return;
         }
 
+        let createdId = `stu-${Date.now()}`;
+        if (getSchoolToken()) {
+            try {
+                const res = await apiRequest<{ id: string }>('/api/v1/students', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        name: newName.trim(),
+                        admissionNo: newAdmissionNo.trim().toUpperCase(),
+                        gender: 'MALE',
+                        dob: '2016-01-01',
+                        guardianName: newGuardianName.trim(),
+                        guardianPhone: newGuardianPhone.trim(),
+                    }),
+                });
+                if (res?.id) createdId = res.id;
+            } catch (err) {
+                setFormError(err instanceof Error ? err.message : 'Failed to admit student.');
+                return;
+            }
+        }
+
         const newStudent: StudentRecord = {
-            id: `stu-${Date.now()}`,
+            id: createdId,
             admissionNo: newAdmissionNo.trim().toUpperCase(),
             name: newName.trim(),
             gender: 'MALE',

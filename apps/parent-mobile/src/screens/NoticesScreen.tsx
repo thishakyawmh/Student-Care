@@ -10,7 +10,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { m3Shape, m3Typography, m3FontFamily } from '../theme/tokens';
 import { MaterialTopBar } from '../components/MaterialTopBar';
-import { ParentNotice } from '../mock/parent-mock-data';
+import { ParentNotice } from '../types/parent-types';
 
 interface NoticesScreenProps {
   notices: ParentNotice[];
