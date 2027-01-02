@@ -2,7 +2,8 @@
 
 import React, { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { BackButton } from '@/components/BackButton';
 import { apiRequest } from '@/lib/school-api-client';
 import { DataTable, Column, ConfirmationModal, InputField } from '@student-care/shared-ui';
 import {
@@ -12,6 +13,7 @@ import {
 } from '@/lib/types/school-types';
 
 function AssessmentsContent() {
+    const router = useRouter();
     const searchParams = useSearchParams();
     const gradeParam = searchParams.get('grade');
     const [classStreams, setClassStreams] = useState<ClassStream[]>([]);
@@ -256,6 +258,10 @@ function AssessmentsContent() {
 
     return (
         <div className="space-y-6">
+            <div>
+                <BackButton onClick={() => router.back()} />
+            </div>
+
             {/* Header */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
