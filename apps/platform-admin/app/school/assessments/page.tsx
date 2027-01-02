@@ -52,7 +52,7 @@ function AssessmentsContent() {
     // New assessment form
     const gradeFilteredClasses = gradeParam
         ? classStreams.filter(
-              (c) => Number(c.grade.replace(/\D/g, '')) === Number(gradeParam)
+              (c: any) => Number(String(c.grade ?? c.gradeName ?? '').replace(/\D/g, '')) === Number(gradeParam)
           )
         : classStreams;
     const availableClasses =
@@ -64,11 +64,12 @@ function AssessmentsContent() {
     const [newGrade, setNewGrade] = useState(gradeParam ? `Grade ${Number(gradeParam)}` : 'Grade 4');
     const [newMaxMarks, setNewMaxMarks] = useState(100);
 
-    const filteredAssessments = assessments.filter((a) => {
+    const filteredAssessments = assessments.filter((a: any) => {
         if (a.term !== selectedTerm) return false;
         if (gradeParam) {
-            const normalized = `Grade ${gradeParam.padStart(2, '0')}`;
-            return a.grade === normalized || a.grade === `Grade ${Number(gradeParam)}`;
+            const gVal = String(a.grade ?? a.gradeName ?? '');
+            if (!gVal) return true;
+            return Number(gVal.replace(/\D/g, '')) === Number(gradeParam);
         }
         return true;
     });
@@ -144,17 +145,17 @@ function AssessmentsContent() {
         if (!newTitle.trim()) return;
 
         try {
-            const created = await apiRequest<AssessmentRecord>('/api/v1/assessments', {
+            const created = await apiRequest<AssessmentRecord | AssessmentRecord[]>('/api/v1/assessments', {
                 method: 'POST',
                 body: JSON.stringify({
                     title: newTitle.trim(),
                     term: newTerm,
-                    subject: newSubject,
-                    classStreamId: newClass || undefined,
+                    gradeLevel: gradeParam ? Number(gradeParam) : 1,
                     maxMarks: newMaxMarks,
                 }),
             });
-            setAssessments([created, ...assessments]);
+            const createdList = Array.isArray(created) ? created : [created];
+            setAssessments([...createdList, ...assessments]);
             setSelectedTerm(newTerm);
             setShowCreateModal(false);
             setNewTitle('');
@@ -170,14 +171,22 @@ function AssessmentsContent() {
         {
             key: 'title',
             header: 'Assessment & Class',
-            render: (a) => (
-                <div className="flex flex-col">
-                    <span className="font-medium text-sm text-[#1f1f1f]">{a.title}</span>
-                    <div className="flex items-center gap-2 text-xs text-[#444746]">
-                        <span className="text-[#0b57d0] font-medium">{a.term}</span>
+            render: (a: any) => {
+                const gNum = Number(String(a.grade ?? a.gradeName ?? gradeParam ?? '').replace(/\D/g, ''));
+                const classLabel = a.classSection
+                    ? `${gNum ? `${gNum} - ` : ''}${a.classSection}`
+                    : a.title;
+                return (
+                    <div className="flex flex-col">
+                        <span className="font-semibold text-base text-[#1f1f1f]">
+                            {classLabel}
+                        </span>
+                        <span className="text-xs text-[#444746]">
+                            {a.title}
+                        </span>
                     </div>
-                </div>
-            ),
+                );
+            },
         },
         {
             key: 'progress',
