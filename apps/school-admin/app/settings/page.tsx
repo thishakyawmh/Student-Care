@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { InputField } from '@student-care/shared-ui';
+import { apiRequest, getSchoolToken } from '@/lib/api-client';
 
 export default function SchoolSettingsPage() {
     const [schoolName, setSchoolName] = useState('Ananda College');
@@ -13,8 +14,52 @@ export default function SchoolSettingsPage() {
     const [autoPushEnabled, setAutoPushEnabled] = useState(true);
     const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-    const handleSave = (e: React.FormEvent) => {
+    useEffect(() => {
+        if (!getSchoolToken()) return;
+        apiRequest<{
+            schoolName?: string;
+            schoolCode?: string;
+            principalName?: string;
+            contactEmail?: string;
+            contactPhone?: string;
+            rollCallCutoff?: string;
+            autoAbsenceNotify?: boolean;
+        }>('/api/v1/school-settings')
+            .then((data) => {
+                if (data.schoolName) setSchoolName(data.schoolName);
+                if (data.schoolCode) setSchoolCode(data.schoolCode);
+                if (data.principalName) setPrincipalName(data.principalName);
+                if (data.contactEmail) setEmail(data.contactEmail);
+                if (data.contactPhone) setPhone(data.contactPhone);
+                if (data.rollCallCutoff) setRollCallCutoff(data.rollCallCutoff);
+                if (typeof data.autoAbsenceNotify === 'boolean') setAutoPushEnabled(data.autoAbsenceNotify);
+            })
+            .catch(() => {
+                // Keep offline fallback values
+            });
+    }, []);
+
+    const handleSave = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (getSchoolToken()) {
+            try {
+                await apiRequest('/api/v1/school-settings', {
+                    method: 'PATCH',
+                    body: JSON.stringify({
+                        schoolName,
+                        principalName,
+                        contactEmail: email,
+                        contactPhone: phone,
+                        rollCallCutoff,
+                        autoAbsenceNotify: autoPushEnabled,
+                    }),
+                });
+            } catch (err) {
+                setToastMessage(err instanceof Error ? err.message : 'Failed to save settings.');
+                setTimeout(() => setToastMessage(null), 3500);
+                return;
+            }
+        }
         setToastMessage('School operational configuration updated successfully.');
         setTimeout(() => setToastMessage(null), 3500);
     };

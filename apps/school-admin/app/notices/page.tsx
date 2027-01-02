@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { DataTable, Column, InputField } from '@student-care/shared-ui';
 import { mockSchoolNotices, SchoolNoticeItem } from '@/lib/mock-data/school-data';
+import { apiRequest, getSchoolToken } from '@/lib/api-client';
 
 export default function SchoolNoticesPage() {
     const [notices, setNotices] = useState<SchoolNoticeItem[]>(mockSchoolNotices);
@@ -15,14 +16,61 @@ export default function SchoolNoticesPage() {
     const [audience, setAudience] = useState<'ALL' | 'PRIMARY' | 'SECONDARY' | 'STAFF'>('ALL');
     const [priority, setPriority] = useState<'NORMAL' | 'URGENT' | 'EMERGENCY'>('NORMAL');
 
-    const handleBroadcast = (e: React.FormEvent) => {
+    useEffect(() => {
+        if (!getSchoolToken()) return;
+        apiRequest<Array<{ id: string; title: string; body?: string; content?: string; targetType?: string; priority?: string; publishedAt?: string }>>('/api/v1/notices')
+            .then((rows) => {
+                if (Array.isArray(rows) && rows.length > 0) {
+                    setNotices(
+                        rows.map((n) => ({
+                            id: n.id,
+                            title: n.title,
+                            content: n.body || n.content || '',
+                            targetAudience: 'ALL',
+                            priority: n.priority === 'URGENT' ? 'URGENT' : 'NORMAL',
+                            publishedAt: n.publishedAt
+                                ? new Date(n.publishedAt).toLocaleDateString('en-GB')
+                                : 'Published',
+                            authorName: 'School Administration',
+                            sentNotificationCount: 0,
+                        }))
+                    );
+                }
+            })
+            .catch(() => {
+                // Keep offline demo fallback
+            });
+    }, []);
+
+    const handleBroadcast = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!title.trim() || !content.trim()) return;
+
+        let createdId = `not-${Date.now()}`;
+        if (getSchoolToken()) {
+            try {
+                const res = await apiRequest<{ id: string }>('/api/v1/notices', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        title: title.trim(),
+                        body: content.trim(),
+                        priority: priority === 'EMERGENCY' ? 'URGENT' : priority,
+                        targetType: 'ALL',
+                        publishNow: true,
+                    }),
+                });
+                if (res?.id) createdId = res.id;
+            } catch (err) {
+                setToastMessage(err instanceof Error ? err.message : 'Failed to publish notice.');
+                setTimeout(() => setToastMessage(null), 4000);
+                return;
+            }
+        }
 
         const recipientCount = audience === 'ALL' ? 3450 : audience === 'PRIMARY' ? 1420 : 1800;
 
         const newNotice: SchoolNoticeItem = {
-            id: `not-${Date.now()}`,
+            id: createdId,
             title: title.trim(),
             content: content.trim(),
             targetAudience: audience,

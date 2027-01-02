@@ -12,34 +12,51 @@ import {
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { m3Shape, m3Typography, m3FontFamily } from '../theme/tokens';
+import { loginParentAccount, registerParentAccount } from '../services/parent-api';
 
 interface LoginScreenProps {
   onLoginSuccess: () => void;
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
-  const [phone, setPhone] = useState('+94 77 345 6789');
-  const [step, setStep] = useState<'PHONE' | 'OTP'>('PHONE');
-  const [otp, setOtp] = useState('123456');
+  const [mode, setMode] = useState<'LOGIN' | 'REGISTER'>('LOGIN');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [focusedField, setFocusedField] = useState<'PHONE' | 'OTP' | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [focusedField, setFocusedField] = useState<'NAME' | 'PHONE' | 'EMAIL' | 'PASSWORD' | null>(null);
 
-  const handleSendOtp = () => {
-    if (!phone.trim()) {
-      setError('Please enter your registered mobile phone number.');
+  const handleSubmit = async () => {
+    if (!email.trim() || !password) {
+      setError('Please enter your email and password.');
       return;
     }
-    setError('');
-    setStep('OTP');
-  };
-
-  const handleVerifyOtp = () => {
-    if (otp.trim().length < 4) {
-      setError('Please enter a valid 6-digit OTP verification code.');
+    if (mode === 'REGISTER' && !fullName.trim()) {
+      setError('Please enter your full name.');
       return;
     }
+
     setError('');
-    onLoginSuccess();
+    setIsLoading(true);
+    try {
+      if (mode === 'LOGIN') {
+        await loginParentAccount(email.trim(), password);
+      } else {
+        await registerParentAccount({
+          fullName: fullName.trim(),
+          email: email.trim(),
+          phoneNumber: phone.trim() || undefined,
+          password,
+        });
+      }
+      onLoginSuccess();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to sign in.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -52,7 +69,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.card}>
-          {/* Google Safety-inspired Shield Emblem */}
           <View style={styles.logoRing}>
             <View style={styles.logoBadge}>
               <MaterialIcons name="shield" size={28} color={colors.primary} />
@@ -60,10 +76,37 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
           </View>
 
           <Text style={styles.eyebrow}>STUDENT CARE</Text>
-          <Text style={styles.title}>Sign in to Parent Portal</Text>
+          <Text style={styles.title}>
+            {mode === 'LOGIN' ? 'Sign in to Parent Portal' : 'Create Parent Account'}
+          </Text>
           <Text style={styles.subtitle}>
             Real-time gate attendance alerts, term results, and official school circulars.
           </Text>
+
+          <View style={styles.modeTrack}>
+            <TouchableOpacity
+              style={[styles.modePill, mode === 'LOGIN' && styles.modePillActive]}
+              onPress={() => {
+                setError('');
+                setMode('LOGIN');
+              }}
+            >
+              <Text style={[styles.modeText, mode === 'LOGIN' && styles.modeTextActive]}>
+                Sign In
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.modePill, mode === 'REGISTER' && styles.modePillActive]}
+              onPress={() => {
+                setError('');
+                setMode('REGISTER');
+              }}
+            >
+              <Text style={[styles.modeText, mode === 'REGISTER' && styles.modeTextActive]}>
+                Register
+              </Text>
+            </TouchableOpacity>
+          </View>
 
           {error ? (
             <View style={styles.errorBanner}>
@@ -72,95 +115,107 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
             </View>
           ) : null}
 
-          {step === 'PHONE' ? (
-            <View style={styles.form}>
-              <Text style={styles.label}>Mobile Phone Number</Text>
-              <View
-                style={[
-                  styles.inputWrap,
-                  focusedField === 'PHONE' && styles.inputWrapFocused,
-                ]}
-              >
-                <MaterialIcons
-                  name="phone-android"
-                  size={18}
-                  color={focusedField === 'PHONE' ? colors.primary : colors.onSurfaceVariant}
-                />
-                <TextInput
-                  style={styles.input}
-                  value={phone}
-                  onChangeText={setPhone}
-                  onFocus={() => setFocusedField('PHONE')}
-                  onBlur={() => setFocusedField(null)}
-                  placeholder="+94 7X XXX XXXX"
-                  placeholderTextColor={colors.textMuted}
-                  keyboardType="phone-pad"
-                />
-              </View>
-              <Text style={styles.helperText}>
-                Use the number registered with your child&apos;s school office.
-              </Text>
-
-              <TouchableOpacity
-                style={styles.btnPrimary}
-                onPress={handleSendOtp}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.btnText}>Send Verification Code</Text>
-                <MaterialIcons name="arrow-forward" size={18} color={colors.onPrimary} />
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <View style={styles.form}>
-              <View style={styles.otpInfoCard}>
-                <View style={styles.otpInfoLeft}>
-                  <MaterialIcons name="sms" size={16} color={colors.primary} />
-                  <Text style={styles.otpNoticeText} numberOfLines={1}>
-                    Code sent to <Text style={styles.otpPhoneBold}>{phone}</Text>
-                  </Text>
+          <View style={styles.form}>
+            {mode === 'REGISTER' ? (
+              <>
+                <Text style={styles.label}>Full Name</Text>
+                <View style={[styles.inputWrap, focusedField === 'NAME' && styles.inputWrapFocused]}>
+                  <MaterialIcons
+                    name="person-outline"
+                    size={18}
+                    color={focusedField === 'NAME' ? colors.primary : colors.onSurfaceVariant}
+                  />
+                  <TextInput
+                    style={styles.input}
+                    value={fullName}
+                    onChangeText={setFullName}
+                    onFocus={() => setFocusedField('NAME')}
+                    onBlur={() => setFocusedField(null)}
+                    placeholder="Full name"
+                    placeholderTextColor={colors.textMuted}
+                  />
                 </View>
-                <TouchableOpacity onPress={() => setStep('PHONE')}>
-                  <Text style={styles.changePhoneText}>Change</Text>
-                </TouchableOpacity>
-              </View>
 
-              <Text style={styles.label}>6-Digit SMS Code</Text>
-              <View
-                style={[
-                  styles.inputWrap,
-                  focusedField === 'OTP' && styles.inputWrapFocused,
-                ]}
-              >
-                <TextInput
-                  style={[styles.input, styles.otpInput]}
-                  value={otp}
-                  onChangeText={setOtp}
-                  onFocus={() => setFocusedField('OTP')}
-                  onBlur={() => setFocusedField(null)}
-                  placeholder="123456"
-                  placeholderTextColor={colors.textMuted}
-                  keyboardType="number-pad"
-                  maxLength={6}
-                />
-              </View>
-              <Text style={styles.helperText}>
-                Demo code: <Text style={styles.helperBold}>123456</Text>
-              </Text>
+                <Text style={styles.label}>Phone Number (Optional)</Text>
+                <View style={[styles.inputWrap, focusedField === 'PHONE' && styles.inputWrapFocused]}>
+                  <MaterialIcons
+                    name="phone-android"
+                    size={18}
+                    color={focusedField === 'PHONE' ? colors.primary : colors.onSurfaceVariant}
+                  />
+                  <TextInput
+                    style={styles.input}
+                    value={phone}
+                    onChangeText={setPhone}
+                    onFocus={() => setFocusedField('PHONE')}
+                    onBlur={() => setFocusedField(null)}
+                    placeholder="+94 7X XXX XXXX"
+                    placeholderTextColor={colors.textMuted}
+                    keyboardType="phone-pad"
+                  />
+                </View>
+              </>
+            ) : null}
 
-              <TouchableOpacity
-                style={styles.btnPrimary}
-                onPress={handleVerifyOtp}
-                activeOpacity={0.85}
-              >
-                <MaterialIcons name="verified-user" size={18} color={colors.onPrimary} />
-                <Text style={styles.btnText}>Verify & Continue</Text>
-              </TouchableOpacity>
+            <Text style={styles.label}>Email Address</Text>
+            <View style={[styles.inputWrap, focusedField === 'EMAIL' && styles.inputWrapFocused]}>
+              <MaterialIcons
+                name="mail-outline"
+                size={18}
+                color={focusedField === 'EMAIL' ? colors.primary : colors.onSurfaceVariant}
+              />
+              <TextInput
+                style={styles.input}
+                value={email}
+                onChangeText={setEmail}
+                onFocus={() => setFocusedField('EMAIL')}
+                onBlur={() => setFocusedField(null)}
+                placeholder="parent@gmail.com"
+                placeholderTextColor={colors.textMuted}
+                autoCapitalize="none"
+                keyboardType="email-address"
+              />
             </View>
-          )}
+
+            <Text style={styles.label}>Password</Text>
+            <View style={[styles.inputWrap, focusedField === 'PASSWORD' && styles.inputWrapFocused]}>
+              <MaterialIcons
+                name="lock-outline"
+                size={18}
+                color={focusedField === 'PASSWORD' ? colors.primary : colors.onSurfaceVariant}
+              />
+              <TextInput
+                style={styles.input}
+                value={password}
+                onChangeText={setPassword}
+                onFocus={() => setFocusedField('PASSWORD')}
+                onBlur={() => setFocusedField(null)}
+                placeholder="Enter password"
+                placeholderTextColor={colors.textMuted}
+                secureTextEntry
+              />
+            </View>
+
+            <TouchableOpacity
+              style={styles.btnPrimary}
+              onPress={handleSubmit}
+              disabled={isLoading}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.btnText}>
+                {isLoading
+                  ? 'Connecting...'
+                  : mode === 'LOGIN'
+                  ? 'Sign In'
+                  : 'Create Account'}
+              </Text>
+              <MaterialIcons name="arrow-forward" size={18} color={colors.onPrimary} />
+            </TouchableOpacity>
+          </View>
 
           <View style={styles.footer}>
-            <MaterialIcons name="verified" size={14} color={colors.success} />
-            <Text style={styles.footerText}>Student Care • Sri Lanka</Text>
+            <MaterialIcons name="verified-user" size={14} color={colors.primary} />
+            <Text style={styles.footerText}>Student Care Guardian Portal</Text>
           </View>
         </View>
       </ScrollView>
@@ -181,22 +236,23 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.surface,
     borderRadius: m3Shape.extraLarge,
-    padding: 26,
+    paddingHorizontal: 24,
+    paddingVertical: 30,
     alignItems: 'center',
   },
   logoRing: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
+    width: 68,
+    height: 68,
+    borderRadius: 34,
     backgroundColor: colors.secondaryContainer,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 14,
   },
   logoBadge: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
     backgroundColor: colors.primaryContainer,
     alignItems: 'center',
     justifyContent: 'center',
@@ -204,7 +260,6 @@ const styles = StyleSheet.create({
   eyebrow: {
     ...m3Typography.labelSmall,
     color: colors.primary,
-    letterSpacing: 1.1,
     marginBottom: 6,
   },
   title: {
@@ -217,7 +272,32 @@ const styles = StyleSheet.create({
     ...m3Typography.bodyMedium,
     color: colors.onSurfaceVariant,
     textAlign: 'center',
-    marginBottom: 22,
+    marginBottom: 18,
+  },
+  modeTrack: {
+    flexDirection: 'row',
+    backgroundColor: colors.surfaceContainer,
+    borderRadius: m3Shape.full,
+    padding: 4,
+    width: '100%',
+    marginBottom: 16,
+  },
+  modePill: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: m3Shape.full,
+    alignItems: 'center',
+  },
+  modePillActive: {
+    backgroundColor: colors.surface,
+  },
+  modeText: {
+    ...m3Typography.labelLarge,
+    fontSize: 12,
+    color: colors.onSurfaceVariant,
+  },
+  modeTextActive: {
+    color: colors.primary,
   },
   errorBanner: {
     flexDirection: 'row',
@@ -238,24 +318,23 @@ const styles = StyleSheet.create({
   },
   form: {
     width: '100%',
+    gap: 10,
   },
   label: {
     ...m3Typography.labelLarge,
     fontSize: 12,
     color: colors.onSurfaceVariant,
-    marginBottom: 6,
   },
   inputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    height: 52,
+    height: 50,
     backgroundColor: colors.surfaceContainerLow,
     borderWidth: 1,
     borderColor: colors.outline,
     borderRadius: m3Shape.medium,
     paddingHorizontal: 14,
-    marginBottom: 6,
   },
   inputWrapFocused: {
     borderColor: colors.primary,
@@ -268,53 +347,8 @@ const styles = StyleSheet.create({
     color: colors.onSurface,
     paddingVertical: 0,
   },
-  otpInput: {
-    fontFamily: m3FontFamily.bold,
-    textAlign: 'center',
-    fontSize: 22,
-    letterSpacing: 8,
-    fontVariant: ['tabular-nums'],
-  },
-  helperText: {
-    ...m3Typography.bodySmall,
-    color: colors.onSurfaceVariant,
-    marginBottom: 18,
-  },
-  helperBold: {
-    fontFamily: m3FontFamily.bold,
-    color: colors.onSurface,
-  },
-  otpInfoCard: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: colors.secondaryContainer,
-    borderRadius: m3Shape.medium,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    marginBottom: 14,
-  },
-  otpInfoLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flex: 1,
-  },
-  otpNoticeText: {
-    ...m3Typography.bodySmall,
-    color: colors.onSurface,
-    flex: 1,
-  },
-  otpPhoneBold: {
-    fontFamily: m3FontFamily.bold,
-  },
-  changePhoneText: {
-    ...m3Typography.labelLarge,
-    fontSize: 12,
-    color: colors.primary,
-    marginLeft: 8,
-  },
   btnPrimary: {
+    marginTop: 8,
     width: '100%',
     height: 50,
     backgroundColor: colors.primary,

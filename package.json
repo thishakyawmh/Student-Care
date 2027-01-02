@@ -12,6 +12,8 @@
     "dev:api": "npm run dev --workspace=@student-care/api",
     "dev:school": "npm run dev --workspace=@student-care/school-admin",
     "dev:platform": "npm run dev --workspace=@student-care/platform-admin",
+    "dev:web": "npm run dev --workspace=@student-care/platform-admin",
+    "dev:all": "node scripts/dev-web.mjs --with-api",
     "dev:parent": "npm run start --workspace=@student-care/parent-mobile",
     "build:types": "npm run build --workspace=@student-care/shared-types",
     "build:tokens": "npm run build --workspace=@student-care/design-tokens",

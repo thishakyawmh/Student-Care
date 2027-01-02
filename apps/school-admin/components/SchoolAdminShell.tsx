@@ -4,6 +4,12 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ConfirmationModal } from '@student-care/shared-ui';
+import {
+    getSchoolToken,
+    getStoredSchoolUser,
+    logoutSchoolStaff,
+    SchoolAuthUser,
+} from '@/lib/api-client';
 
 interface SchoolAdminShellProps {
     children: React.ReactNode;
@@ -15,10 +21,13 @@ export const SchoolAdminShell: React.FC<SchoolAdminShellProps> = ({ children }) 
     const [isCollapsed, setIsCollapsed] = useState(false);
     const [mobileOpen, setMobileOpen] = useState(false);
     const [showLogoutModal, setShowLogoutModal] = useState(false);
-    const [isSignedOut, setIsSignedOut] = useState(false);
+    const [authUser, setAuthUser] = useState<SchoolAuthUser | null>(null);
+    const [isLiveSession, setIsLiveSession] = useState(false);
 
     useEffect(() => {
         setMobileOpen(false);
+        setAuthUser(getStoredSchoolUser());
+        setIsLiveSession(Boolean(getSchoolToken()));
     }, [pathname]);
 
     useEffect(() => {
@@ -143,32 +152,8 @@ export const SchoolAdminShell: React.FC<SchoolAdminShellProps> = ({ children }) 
     const breadcrumbs = getBreadcrumbs();
     const isDashboard = pathname === '/';
 
-    if (isSignedOut) {
-        return (
-            <div className="min-h-screen bg-[#f0f4f9] flex items-center justify-center p-4">
-                <div className="w-full max-w-md bg-white rounded-[28px] border border-[#e2e7ee] p-8 shadow-[0_4px_16px_rgba(60,64,67,0.08)] text-center space-y-5">
-                    <div className="w-12 h-12 rounded-2xl bg-[#0b57d0] flex items-center justify-center text-white font-semibold text-base mx-auto">
-                        SC
-                    </div>
-                    <div className="space-y-1.5">
-                        <h1 className="text-xl font-medium text-[#1f1f1f]">Signed Out</h1>
-                        <p className="text-xs text-[#444746]">
-                            You have signed out of the Ananda College School Admin portal.
-                        </p>
-                    </div>
-                    <button
-                        type="button"
-                        onClick={() => {
-                            setIsSignedOut(false);
-                            router.push('/');
-                        }}
-                        className="w-full py-2.5 bg-[#0b57d0] hover:bg-[#0842a0] text-white text-sm font-medium rounded-full transition-colors"
-                    >
-                        Sign Back In as Principal
-                    </button>
-                </div>
-            </div>
-        );
+    if (pathname?.startsWith('/login')) {
+        return <>{children}</>;
     }
 
     return (
@@ -258,15 +243,20 @@ export const SchoolAdminShell: React.FC<SchoolAdminShellProps> = ({ children }) 
                     >
                         <div className="flex items-center gap-2.5 truncate">
                             <div className="w-8 h-8 rounded-full bg-[#0b57d0] text-white flex items-center justify-center font-medium text-xs flex-shrink-0">
-                                LD
+                                {(authUser?.fullName || 'Lal Dissanayake')
+                                    .split(' ')
+                                    .slice(0, 2)
+                                    .map((p) => p[0])
+                                    .join('')
+                                    .toUpperCase()}
                             </div>
                             {!isCollapsed && (
                                 <div className="flex flex-col truncate">
                                     <span className="text-xs font-medium text-[#1f1f1f] truncate">
-                                        Mr. Lal Dissanayake
+                                        {authUser?.fullName || 'Mr. Lal Dissanayake'}
                                     </span>
                                     <span className="text-[10px] text-[#444746] truncate">
-                                        Principal & Administrator
+                                        {authUser?.role || 'Principal & Administrator'}
                                     </span>
                                 </div>
                             )}
@@ -326,23 +316,35 @@ export const SchoolAdminShell: React.FC<SchoolAdminShellProps> = ({ children }) 
 
                         {/* School Identity & Separate Code in Corner */}
                         <div className="flex items-center gap-2.5 select-none flex-shrink-0">
+                            <a
+                                href="/login?portal=school"
+                                className={`hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-medium border transition-colors ${
+                                    isLiveSession
+                                        ? 'bg-[#e6f4ea] text-[#137333] border-[#c4eed0]'
+                                        : 'bg-white text-[#444746] border-[#e2e7ee] hover:bg-[#d3e3fd] hover:text-[#041e49]'
+                                }`}
+                            >
+                                <span className={`w-1.5 h-1.5 rounded-full ${isLiveSession ? 'bg-[#137333]' : 'bg-[#747775]'}`} />
+                                <span>{isLiveSession ? 'Live API' : 'Demo • Sign In'}</span>
+                            </a>
+
                             {/* School Code (Separate Chip) */}
                             <div className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#e2e7ee] rounded-full text-xs font-mono font-medium text-[#444746]">
                                 <span className="w-1.5 h-1.5 rounded-full bg-[#137333]" title="Portal Active" />
-                                <span>COL-ANANDA-01</span>
+                                <span>{authUser?.schoolId || 'COL-ANANDA-01'}</span>
                             </div>
 
                             {/* School Profile Card (Logo Vertically Centered + Name & District) */}
                             <div className="flex items-center gap-2.5 px-3 py-1.5 bg-white border border-[#e2e7ee] rounded-full shadow-[0_1px_2px_rgba(60,64,67,0.06)] hover:border-[#c4c7c5] transition-colors">
                                 <div className="w-8 h-8 rounded-full bg-[#0b57d0] text-white flex items-center justify-center font-medium text-xs flex-shrink-0">
-                                    AC
+                                    {(authUser?.schoolName || 'Ananda College').substring(0, 2).toUpperCase()}
                                 </div>
                                 <div className="flex flex-col justify-center">
                                     <span className="text-xs font-medium text-[#1f1f1f] leading-tight">
-                                        Ananda College
+                                        {authUser?.schoolName || 'Ananda College'}
                                     </span>
                                     <span className="text-[11px] text-[#444746] leading-tight mt-0.5">
-                                        Colombo
+                                        {isLiveSession ? 'Connected' : 'Colombo'}
                                     </span>
                                 </div>
                             </div>
@@ -377,9 +379,13 @@ export const SchoolAdminShell: React.FC<SchoolAdminShellProps> = ({ children }) 
                 confirmLabel="Sign Out"
                 cancelLabel="Stay Signed In"
                 isDanger={true}
-                onConfirm={() => {
+                onConfirm={async () => {
+                    await logoutSchoolStaff();
+                    if (typeof window !== 'undefined') {
+                        window.sessionStorage.removeItem('sc_school_demo');
+                    }
                     setShowLogoutModal(false);
-                    setIsSignedOut(true);
+                    window.location.assign('/login?portal=school');
                 }}
                 onClose={() => setShowLogoutModal(false)}
             />

@@ -290,6 +290,95 @@ describe('Platform Operations, Provisioning Engine & RBAC Routes', () => {
         studentCount: 1200,
         percentage: 100,
       });
+      expect(res.body.data.attendanceTrend).toHaveLength(5);
+      expect(
+        res.body.data.attendanceTrend.some(
+          (p: { label: string }) => p.label === 'Sat' || p.label === 'Sun'
+        )
+      ).toBe(false);
+      expect(res.body.data.kpis.averageAttendanceToday).toBe(0);
+    });
+
+    it('aggregates daily_attendance Mon-Fri trend and today attendance rate', async () => {
+      const todayColombo = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Colombo',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+
+      vi.spyOn(dbManager, 'withControlSchema').mockImplementation(async (fn) =>
+        fn(
+          createMockClient(async (sql) => {
+            if (sql.includes('FROM schools')) {
+              return {
+                rows: [
+                  {
+                    id: 'sch_royal_001',
+                    province: 'Western',
+                    status: 'ACTIVE',
+                    schema_name: 'sc_school_sch_royal_001',
+                  },
+                ],
+              };
+            }
+            if (sql.includes('FROM central_parent_identities')) {
+              return { rows: [{ total_parents: '20', linked_parents: '15' }] };
+            }
+            if (sql.includes('FROM provisioning_jobs')) {
+              return { rows: [{ active_jobs: '0', failed_jobs: '0' }] };
+            }
+            if (sql.includes('FROM control_audit_logs')) {
+              return { rows: [] };
+            }
+            if (sql.includes('FROM information_schema.tables')) {
+              return {
+                rows: [
+                  { table_schema: 'sc_school_sch_royal_001', table_name: 'students' },
+                  { table_schema: 'sc_school_sch_royal_001', table_name: 'daily_attendance' },
+                ],
+              };
+            }
+            return { rows: [] };
+          })
+        )
+      );
+
+      vi.spyOn(dbManager, 'withSchoolSchema').mockImplementation(async (_schoolId, fn) =>
+        fn(
+          createMockClient(async (sql) => {
+            if (sql.includes('FROM students')) {
+              return { rows: [{ total: '500', active: '495' }] };
+            }
+            if (sql.includes('FROM daily_attendance')) {
+              return {
+                rows: [
+                  {
+                    date_str: todayColombo,
+                    present_count: '450',
+                    total_marked: '500',
+                  },
+                ],
+              };
+            }
+            return { rows: [] };
+          })
+        )
+      );
+
+      const res = await request(app)
+        .get('/api/v1/platform/dashboard')
+        .set('Authorization', `Bearer ${createPlatformToken()}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.kpis.averageAttendanceToday).toBe(90);
+      expect(res.body.data.kpis.linkedParentsPercentage).toBe(75);
+      expect(res.body.data.attendanceTrend).toHaveLength(5);
+      expect(
+        res.body.data.attendanceTrend.every(
+          (p: { label: string }) => p.label !== 'Sat' && p.label !== 'Sun'
+        )
+      ).toBe(true);
     });
 
     it('validates status transitions on PATCH /api/v1/platform/schools/:schoolId/status', async () => {
