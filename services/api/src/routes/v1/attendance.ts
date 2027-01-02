@@ -20,6 +20,7 @@ import { rollCallSubmitSchema } from '../../modules/attendance/attendance.schema
 import { listMyAssignedClasses, submitRollCall } from '../../modules/attendance/roll-call.service';
 import { manualCorrectionSchema } from '../../modules/attendance/attendance.schema';
 import { correctAttendance, listCorrections } from '../../modules/attendance/corrections.service';
+import { runAutoAbsenceForRequest } from '../../modules/attendance/auto-absence.job';
 
 const router = Router();
 
@@ -92,6 +93,16 @@ router.get(
     asyncHandler(async (req, res) => {
         const corrections = await listCorrections(req, String(req.params.attendanceId));
         sendSuccess(res, 200, corrections);
+    })
+);
+
+router.post(
+    '/auto-absence/run',
+    asyncHandler(async (req, res) => {
+        const date = typeof req.body?.date === 'string' ? req.body.date : undefined;
+        const force = req.body?.force === true;
+        const result = await runAutoAbsenceForRequest(req, date, force);
+        sendSuccess(res, 200, result);
     })
 );
 
