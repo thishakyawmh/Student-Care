@@ -55,9 +55,27 @@ export async function listAssessments(req: Request, term?: string) {
               g.id AS "gradeId", g.name AS "gradeName",
               cs.id AS "classStreamId", cs.section AS "classSection",
               ay.year_label AS "academicYear",
-              COALESCE(AVG(am.marks), 0)::float AS "averageScore",
-              COUNT(am.id)::int AS "markedCount",
-              0::int AS "submissionProgress"
+              ROUND(COALESCE(AVG(am.marks), 0)::numeric, 2)::float AS "averageScore",
+              COUNT(DISTINCT am.student_id)::int AS "markedCount",
+              COALESCE(
+                LEAST(
+                  100,
+                  ROUND(
+                    COUNT(DISTINCT am.student_id)::numeric * 100.0 /
+                    NULLIF((
+                      SELECT COUNT(*)::int
+                      FROM students s
+                      LEFT JOIN class_streams scs ON scs.id = s.class_stream_id
+                      WHERE s.status = 'ACTIVE'
+                        AND (
+                          (a.class_stream_id IS NOT NULL AND s.class_stream_id = a.class_stream_id)
+                          OR (a.class_stream_id IS NULL AND scs.grade_id = a.grade_id)
+                        )
+                    ), 0)
+                  )
+                )::int,
+                0
+              ) AS "submissionProgress"
        FROM assessments a
        JOIN grades g ON g.id = a.grade_id
        JOIN academic_years ay ON ay.id = a.academic_year_id
@@ -87,16 +105,27 @@ export async function createAssessment(req: Request, input: CreateAssessmentInpu
     }
 
     let gradeId = input.gradeId;
+    let gradeName: string | null = null;
     if (!gradeId) {
       const gr = input.gradeLevel
-        ? await client.query<{ id: string }>('SELECT id FROM grades WHERE level = $1 LIMIT 1', [
-            input.gradeLevel,
-          ])
-        : await client.query<{ id: string }>('SELECT id FROM grades ORDER BY level ASC LIMIT 1');
+        ? await client.query<{ id: string; name: string }>(
+            'SELECT id, name FROM grades WHERE level = $1 LIMIT 1',
+            [input.gradeLevel]
+          )
+        : await client.query<{ id: string; name: string }>(
+            'SELECT id, name FROM grades ORDER BY level ASC LIMIT 1'
+          );
       if (gr.rows.length === 0) {
         throw createHttpError(400, 'NO_GRADE_FOUND', 'Target grade not found');
       }
       gradeId = gr.rows[0].id;
+      gradeName = gr.rows[0].name;
+    } else {
+      const gr = await client.query<{ name: string }>(
+        'SELECT name FROM grades WHERE id = $1 LIMIT 1',
+        [gradeId]
+      );
+      gradeName = gr.rows[0]?.name ?? null;
     }
 
     let createdByStaffId: string | null = null;
@@ -140,6 +169,7 @@ export async function createAssessment(req: Request, input: CreateAssessmentInpu
       );
       created.push({
         ...inserted.rows[0],
+        gradeName,
         classSection: cls.section,
         submissionProgress: 0,
         averageScore: 0,

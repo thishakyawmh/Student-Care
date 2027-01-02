@@ -50,6 +50,8 @@ function AssessmentsContent() {
     const [showPublishModal, setShowPublishModal] = useState(false);
     const [showCreateModal, setShowCreateModal] = useState(false);
     const [toastMessage, setToastMessage] = useState<string | null>(null);
+    const [createError, setCreateError] = useState<string | null>(null);
+    const [isCreating, setIsCreating] = useState(false);
 
     // New assessment form
     const gradeFilteredClasses = gradeParam
@@ -144,8 +146,13 @@ function AssessmentsContent() {
 
     const handleCreateAssessment = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!newTitle.trim()) return;
+        if (!newTitle.trim()) {
+            setCreateError('Please enter an assessment title.');
+            return;
+        }
 
+        setCreateError(null);
+        setIsCreating(true);
         try {
             const created = await apiRequest<AssessmentRecord | AssessmentRecord[]>('/api/v1/assessments', {
                 method: 'POST',
@@ -164,8 +171,10 @@ function AssessmentsContent() {
             setToastMessage(`Assessment "${newTitle.trim()}" created.`);
             setTimeout(() => setToastMessage(null), 3000);
         } catch (err) {
-            setToastMessage(err instanceof Error ? err.message : 'Failed to create assessment.');
-            setTimeout(() => setToastMessage(null), 4000);
+            const message = err instanceof Error ? err.message : 'Failed to create assessment.';
+            setCreateError(message);
+        } finally {
+            setIsCreating(false);
         }
     };
 
@@ -259,7 +268,15 @@ function AssessmentsContent() {
     return (
         <div className="space-y-6">
             <div>
-                <BackButton onClick={() => router.back()} />
+                <BackButton
+                    onClick={() => {
+                        if (typeof window !== 'undefined' && window.history.length > 1) {
+                            router.back();
+                        } else {
+                            router.push('/school/academics');
+                        }
+                    }}
+                />
             </div>
 
             {/* Header */}
@@ -434,6 +451,11 @@ function AssessmentsContent() {
                         </div>
 
                         <form onSubmit={handleCreateAssessment} className="space-y-3">
+                            {createError && (
+                                <div className="p-3 bg-[#fce8e6] text-[#c5221f] text-xs font-medium rounded-xl border border-[#f5c2c0]">
+                                    {createError}
+                                </div>
+                            )}
                             <InputField
                                 label="Assessment Title *"
                                 value={newTitle}
@@ -464,9 +486,10 @@ function AssessmentsContent() {
                                 </button>
                                 <button
                                     type="submit"
-                                    className="px-5 py-2 bg-[#0b57d0] text-white text-xs font-medium rounded-full hover:bg-[#0842a0]"
+                                    disabled={isCreating}
+                                    className="px-5 py-2 bg-[#0b57d0] text-white text-xs font-medium rounded-full hover:bg-[#0842a0] disabled:opacity-60"
                                 >
-                                    Create Assessment
+                                    {isCreating ? 'Creating...' : 'Create Assessment'}
                                 </button>
                             </div>
                         </form>
