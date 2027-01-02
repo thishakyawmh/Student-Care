@@ -65,7 +65,7 @@ export default function SchoolSettingsPage() {
     };
 
     return (
-        <div className="max-w-3xl space-y-6">
+        <div className="w-full space-y-6">
             {/* Header */}
             <div className="space-y-1">
                 <h1 className="text-[26px] font-medium text-[#1f1f1f] tracking-tight">School Configuration & Timetable</h1>

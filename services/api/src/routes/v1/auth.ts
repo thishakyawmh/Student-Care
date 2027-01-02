@@ -4,8 +4,11 @@ import { authenticate } from '../../middleware/authenticate';
 import {
   activateAccountSchema,
   logoutSchema,
+  parentEmailOnlySchema,
   parentLoginSchema,
   parentRegisterSchema,
+  parentResetPasswordSchema,
+  parentVerifyEmailSchema,
   parseWithSchema,
   platformLoginSchema,
   refreshTokenSchema,
@@ -13,12 +16,16 @@ import {
 } from '../../modules/auth/auth.schema';
 import { activateInvitedAdmin } from '../../modules/auth/activation.service';
 import {
+  confirmParentPasswordReset,
   loginParent,
   loginPlatformAdmin,
   loginSchoolStaff,
   logoutSession,
   refreshAccessToken,
   registerParent,
+  requestParentPasswordReset,
+  resendParentVerificationCode,
+  verifyParentEmail,
 } from '../../modules/auth/auth.service';
 
 export const authRouter = Router();
@@ -74,6 +81,42 @@ authRouter.post(
     const input = parseWithSchema(parentLoginSchema, req.body);
     const session = await loginParent(input);
     sendSuccess(res, 200, session, 'Parent login successful.');
+  })
+);
+
+authRouter.post(
+  '/parent/verify-email',
+  asyncHandler(async (req, res) => {
+    const input = parseWithSchema(parentVerifyEmailSchema, req.body);
+    const result = await verifyParentEmail(input);
+    sendSuccess(res, 200, result, 'Email verified successfully.');
+  })
+);
+
+authRouter.post(
+  '/parent/resend-code',
+  asyncHandler(async (req, res) => {
+    const input = parseWithSchema(parentEmailOnlySchema, req.body);
+    const result = await resendParentVerificationCode(input);
+    sendSuccess(res, 200, result, 'Verification code sent.');
+  })
+);
+
+authRouter.post(
+  '/parent/forgot-password',
+  asyncHandler(async (req, res) => {
+    const input = parseWithSchema(parentEmailOnlySchema, req.body);
+    const result = await requestParentPasswordReset(input);
+    sendSuccess(res, 200, result, 'Password reset code sent.');
+  })
+);
+
+authRouter.post(
+  '/parent/reset-password',
+  asyncHandler(async (req, res) => {
+    const input = parseWithSchema(parentResetPasswordSchema, req.body);
+    const result = await confirmParentPasswordReset(input);
+    sendSuccess(res, 200, result, 'Password reset successful.');
   })
 );
 

@@ -17,10 +17,14 @@ export default function SchoolDashboardPage() {
     useEffect(() => {
         const stored = getStoredSchoolUser();
         if (stored?.schoolName) setSchoolName(stored.schoolName);
-        if (stored?.schoolId) setSchoolCode(stored.schoolId);
+        if (stored?.schoolCode) {
+            setSchoolCode(stored.schoolCode);
+        } else if (stored?.schoolId) {
+            setSchoolCode(stored.schoolId);
+        }
         if (!getSchoolToken()) {
             if (typeof window !== 'undefined') {
-                window.location.replace('/login');
+                window.location.replace('/login/school');
             }
             return;
         }
@@ -31,8 +35,13 @@ export default function SchoolDashboardPage() {
             apiRequest<unknown[]>('/api/v1/students'),
             apiRequest<unknown[]>('/api/v1/staff'),
             apiRequest<unknown[]>('/api/v1/guardians'),
-        ]).then(([streamRes, stuRes, staffRes, guardRes]) => {
+            apiRequest<{ schoolCode?: string; schoolName?: string }>('/api/v1/school-settings'),
+        ]).then(([streamRes, stuRes, staffRes, guardRes, settingsRes]) => {
             if (cancelled) return;
+            if (settingsRes.status === 'fulfilled' && settingsRes.value) {
+                if (settingsRes.value.schoolCode) setSchoolCode(settingsRes.value.schoolCode);
+                if (settingsRes.value.schoolName) setSchoolName(settingsRes.value.schoolName);
+            }
             if (streamRes.status === 'fulfilled' && Array.isArray(streamRes.value) && streamRes.value.length > 0) {
                 setStreams(
                     streamRes.value.slice(0, 8).map((s, idx) => {
