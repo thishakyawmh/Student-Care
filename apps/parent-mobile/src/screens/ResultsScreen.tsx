@@ -11,11 +11,13 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { m3Shape, m3Typography, m3FontFamily } from '../theme/tokens';
 import { MaterialTopBar } from '../components/MaterialTopBar';
-import { LinkedChild, ChildSubjectMark, TermResult } from '../mock/parent-mock-data';
+import { LinkStudentPromptCard } from '../components/LinkStudentPromptCard';
+import { LinkedChild, ChildSubjectMark, TermResult } from '../types/parent-types';
 
 interface ResultsScreenProps {
-  child: LinkedChild;
+  child?: LinkedChild;
   onOpenProfile: () => void;
+  onLinkStudent: () => void;
 }
 
 function getGradeBadgeStyle(grade: ChildSubjectMark['grade']) {
@@ -36,24 +38,26 @@ function getGradeBadgeStyle(grade: ChildSubjectMark['grade']) {
 export const ResultsScreen: React.FC<ResultsScreenProps> = ({
   child,
   onOpenProfile,
+  onLinkStudent,
 }) => {
   const [expandedTerms, setExpandedTerms] = useState<Record<string, boolean>>({});
 
-  const terms: TermResult[] = (
-    child.terms && child.terms.length > 0
-      ? [...child.terms]
-      : [
-          {
-            id: '2026-t1',
-            label: 'TERM 1 • 2026',
-            year: 2026,
-            termNumber: 1,
-            average: child.termAverage,
-            classRank: child.classRank,
-            marks: child.marks,
-          },
-        ]
-  ).sort((a, b) => b.year - a.year || b.termNumber - a.termNumber);
+  const terms: TermResult[] = child
+    ? (child.terms && child.terms.length > 0
+        ? [...child.terms]
+        : [
+            {
+              id: '2026-t1',
+              label: 'TERM 1 • 2026',
+              year: 2026,
+              termNumber: 1,
+              average: child.termAverage,
+              classRank: child.classRank,
+              marks: child.marks,
+            },
+          ]
+      ).sort((a, b) => b.year - a.year || b.termNumber - a.termNumber)
+    : [];
 
   const toggleTerm = (termKey: string) => {
     setExpandedTerms((prev) => ({
@@ -73,8 +77,33 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
         onOpenProfile={onOpenProfile}
       />
 
+      {!child ? (
+        <>
+          <LinkStudentPromptCard
+            message="Link your child to view term averages, class rankings, and subject marks."
+            onLinkStudent={onLinkStudent}
+          />
+          <View style={styles.heroCard}>
+            <View style={styles.heroHeader}>
+              <Text style={styles.termLabel}>ACADEMIC OVERVIEW</Text>
+            </View>
+            <View style={styles.overallStats}>
+              <View style={styles.overallStat}>
+                <Text style={styles.overallDisplayNum}>--%</Text>
+                <Text style={styles.overallStatLabel}>Overall Average</Text>
+              </View>
+              <View style={styles.overallDivider} />
+              <View style={styles.overallStat}>
+                <Text style={styles.overallRankNum}>--</Text>
+                <Text style={styles.overallStatLabel}>Class Rank</Text>
+              </View>
+            </View>
+          </View>
+        </>
+      ) : null}
+
       {terms.map((term) => {
-        const termKey = `${child.id}-${term.id}`;
+        const termKey = `${child!.id}-${term.id}`;
         const isExpanded = !!expandedTerms[termKey];
 
         return (
@@ -86,7 +115,7 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
                 onPress={() =>
                   Alert.alert(
                     'Report Downloaded',
-                    `Official ${term.label} Report Card for ${child.name} saved as PDF.`
+                    `Official ${term.label} Report Card for ${child?.name || 'Student'} saved as PDF.`
                   )
                 }
                 activeOpacity={0.8}

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -10,11 +10,14 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { m3Shape, m3Typography, m3FontFamily } from '../theme/tokens';
 import { MaterialTopBar } from '../components/MaterialTopBar';
-import { LinkedChild } from '../mock/parent-mock-data';
+import { LinkStudentPromptCard } from '../components/LinkStudentPromptCard';
+import { LinkedChild } from '../types/parent-types';
+import { fetchChildMonthlyCalendar } from '../services/parent-api';
 
 interface AttendanceScreenProps {
-  child: LinkedChild;
+  child?: LinkedChild;
   onOpenProfile: () => void;
+  onLinkStudent: () => void;
 }
 
 type DayStatus = 'PRESENT' | 'LATE' | 'ABSENT' | 'WEEKEND';
@@ -38,10 +41,49 @@ const MONTH_SHORT = [
 export const AttendanceScreen: React.FC<AttendanceScreenProps> = ({
   child,
   onOpenProfile,
+  onLinkStudent,
 }) => {
-  const [calendarYear, setCalendarYear] = useState(2026);
-  const [calendarMonth, setCalendarMonth] = useState(1); // 0 = Jan, 1 = Feb
-  const [selectedDay, setSelectedDay] = useState<number>(6);
+  const now = new Date();
+  const [calendarYear, setCalendarYear] = useState(now.getFullYear());
+  const [calendarMonth, setCalendarMonth] = useState(now.getMonth());
+  const [selectedDay, setSelectedDay] = useState<number>(now.getDate());
+  const [liveOverrides, setLiveOverrides] = useState<
+    Record<number, { status: DayStatus; scanTime: string }>
+  >({});
+
+  useEffect(() => {
+    if (!child?.schoolId) {
+      setLiveOverrides({});
+      return;
+    }
+    const ym = `${calendarYear}-${String(calendarMonth + 1).padStart(2, '0')}`;
+    fetchChildMonthlyCalendar(child.id, child.schoolId, ym)
+      .then((res) => {
+        const next: Record<number, { status: DayStatus; scanTime: string }> = {};
+        for (const d of res.days ?? []) {
+          const dayNum = Number(d.attendanceDate.slice(8, 10));
+          const st: DayStatus =
+            d.status === 'LATE'
+              ? 'LATE'
+              : d.status === 'ABSENT'
+              ? 'ABSENT'
+              : 'PRESENT';
+          next[dayNum] = {
+            status: st,
+            scanTime: d.firstInAt
+              ? new Date(d.firstInAt).toLocaleTimeString('en-US', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : st === 'ABSENT'
+              ? 'No gate scan'
+              : 'Marked',
+          };
+        }
+        setLiveOverrides(next);
+      })
+      .catch(() => setLiveOverrides({}));
+  }, [calendarYear, calendarMonth, child?.id, child?.schoolId]);
 
   const { weeks, daysInMonth, presentCount, lateCount, absentCount } = useMemo(() => {
     const firstDayOfWeek = new Date(calendarYear, calendarMonth, 1).getDay();
@@ -54,20 +96,14 @@ export const AttendanceScreen: React.FC<AttendanceScreenProps> = ({
         return { day, status: 'WEEKEND', scanTime: 'Weekend' };
       }
 
-      // Deterministic mock attendance per month
-      if (calendarYear === 2026 && calendarMonth === 1) {
-        if (day === 6) return { day, status: 'LATE', scanTime: '07:44 AM' };
-        if (day === 17) return { day, status: 'ABSENT', scanTime: 'No gate scan' };
-      } else {
-        const seed = (calendarYear * 31 + calendarMonth * 17 + day) % 23;
-        if (seed === 4) return { day, status: 'LATE', scanTime: '07:42 AM' };
-        if (seed === 11) return { day, status: 'ABSENT', scanTime: 'No gate scan' };
+      if (liveOverrides[day]) {
+        return { day, ...liveOverrides[day] };
       }
 
       return {
         day,
-        status: 'PRESENT',
-        scanTime: `07:${10 + ((day * 3) % 15)} AM`,
+        status: 'ABSENT',
+        scanTime: 'No gate scan',
       };
     });
 
@@ -87,11 +123,11 @@ export const AttendanceScreen: React.FC<AttendanceScreenProps> = ({
     return {
       weeks: groupedWeeks,
       daysInMonth: computedDays,
-      presentCount: computedDays.filter((d) => d.status === 'PRESENT').length,
-      lateCount: computedDays.filter((d) => d.status === 'LATE').length,
-      absentCount: computedDays.filter((d) => d.status === 'ABSENT').length,
+      presentCount: child ? computedDays.filter((d) => d.status === 'PRESENT').length : 0,
+      lateCount: child ? computedDays.filter((d) => d.status === 'LATE').length : 0,
+      absentCount: child ? computedDays.filter((d) => d.status === 'ABSENT').length : 0,
     };
-  }, [calendarYear, calendarMonth]);
+  }, [calendarYear, calendarMonth, liveOverrides, child]);
 
   const selectFirstSchoolDay = (year: number, month: number) => {
     const firstDay = new Date(year, month, 1).getDay();
@@ -137,10 +173,17 @@ export const AttendanceScreen: React.FC<AttendanceScreenProps> = ({
         onOpenProfile={onOpenProfile}
       />
 
+      {!child ? (
+        <LinkStudentPromptCard
+          message="Link your child to view daily biometric gate scan logs and monthly attendance."
+          onLinkStudent={onLinkStudent}
+        />
+      ) : null}
+
       {/* Compact Google Fit-style Metrics Row */}
       <View style={styles.statsRow}>
         <View style={styles.statBox}>
-          <Text style={styles.statBoxNum}>{child.attendanceRate}%</Text>
+          <Text style={styles.statBoxNum}>{child ? `${child.attendanceRate}%` : '--%'}</Text>
           <Text style={styles.statBoxLabel}>Term Rate</Text>
         </View>
         <View style={styles.statBox}>
@@ -207,7 +250,9 @@ export const AttendanceScreen: React.FC<AttendanceScreenProps> = ({
                 const isWeekend = d.status === 'WEEKEND';
 
                 const circleStyle =
-                  d.status === 'PRESENT'
+                  !child && !isWeekend
+                    ? { backgroundColor: colors.surfaceContainerLow, color: colors.textMuted }
+                    : d.status === 'PRESENT'
                     ? { backgroundColor: colors.successSurface, color: colors.success }
                     : d.status === 'LATE'
                     ? { backgroundColor: colors.warningSurface, color: colors.warning }
@@ -265,12 +310,17 @@ export const AttendanceScreen: React.FC<AttendanceScreenProps> = ({
           </View>
           <View>
             <Text style={styles.dayDetailTitle}>
-              {MONTH_SHORT[calendarMonth]} {activeDayRecord.day}, {calendarYear} • {activeDayRecord.status}
+              {MONTH_SHORT[calendarMonth]} {activeDayRecord.day}, {calendarYear} •{' '}
+              {child || activeDayRecord.status === 'WEEKEND'
+                ? activeDayRecord.status
+                : 'UNLINKED'}
             </Text>
             <Text style={styles.dayDetailSub}>Biometric Gate Scan</Text>
           </View>
         </View>
-        <Text style={styles.dayDetailTime}>{activeDayRecord.scanTime}</Text>
+        <Text style={styles.dayDetailTime}>
+          {child ? activeDayRecord.scanTime : 'Link student'}
+        </Text>
       </View>
     </ScrollView>
   );

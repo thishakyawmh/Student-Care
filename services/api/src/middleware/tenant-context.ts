@@ -1,7 +1,26 @@
 import { NextFunction, Request, Response } from 'express';
 import { PoolClient } from 'pg';
 import type { SchoolStatus } from '@student-care/shared-types';
+import { env } from '../config/env';
 import { dbManager } from '../database/connection-manager';
+
+const TENANT_STATUS_CACHE_TTL_MS = 30_000;
+const tenantStatusCache = new Map<
+  string,
+  { status: SchoolStatus; schemaName: string; expiresAt: number }
+>();
+
+/**
+ * Clears cached tenant registry verification for a school (or all schools).
+ * Call whenever a school's lifecycle status changes so suspensions take effect immediately.
+ */
+export function invalidateTenantStatusCache(schoolId?: string): void {
+  if (schoolId) {
+    tenantStatusCache.delete(schoolId);
+  } else {
+    tenantStatusCache.clear();
+  }
+}
 
 export interface TenantContext {
   schoolId: string;
@@ -70,30 +89,47 @@ async function resolveTenant(req: Request, options: TenantContextOptions): Promi
   let status: SchoolStatus | undefined;
 
   if (options.verifyRegistryStatus !== false) {
-    const school = await dbManager.withControlSchema(async (client) => {
-      const result = await client.query<ControlSchoolRow>(
-        `SELECT id, status, schema_name
-         FROM schools
-         WHERE id = $1
-         LIMIT 1`,
-        [schoolId]
-      );
-      return result.rows[0] ?? null;
-    });
+    const useCache = env.NODE_ENV !== 'test';
+    const cached = useCache ? tenantStatusCache.get(schoolId) : undefined;
+    if (cached && cached.expiresAt > Date.now()) {
+      if (cached.schemaName !== schemaName) {
+        throw createTenantError(500, 'TENANT_SCHEMA_MISMATCH', 'School registry schema configuration mismatch.');
+      }
+      status = cached.status;
+    } else {
+      const school = await dbManager.withControlSchema(async (client) => {
+        const result = await client.query<ControlSchoolRow>(
+          `SELECT id, status, schema_name
+           FROM schools
+           WHERE id = $1
+           LIMIT 1`,
+          [schoolId]
+        );
+        return result.rows[0] ?? null;
+      });
 
-    if (!school) {
-      throw createTenantError(404, 'SCHOOL_NOT_FOUND', `School tenant '${schoolId}' was not found.`);
+      if (!school) {
+        throw createTenantError(404, 'SCHOOL_NOT_FOUND', `School tenant '${schoolId}' was not found.`);
+      }
+
+      if (school.status !== 'ACTIVE') {
+        tenantStatusCache.delete(schoolId);
+        throw createTenantError(403, 'SCHOOL_NOT_ACTIVE', `School tenant '${schoolId}' is ${school.status}.`);
+      }
+
+      if (school.schema_name !== schemaName) {
+        throw createTenantError(500, 'TENANT_SCHEMA_MISMATCH', 'School registry schema configuration mismatch.');
+      }
+
+      if (useCache) {
+        tenantStatusCache.set(schoolId, {
+          status: school.status,
+          schemaName: school.schema_name,
+          expiresAt: Date.now() + TENANT_STATUS_CACHE_TTL_MS,
+        });
+      }
+      status = school.status;
     }
-
-    if (school.status !== 'ACTIVE') {
-      throw createTenantError(403, 'SCHOOL_NOT_ACTIVE', `School tenant '${schoolId}' is ${school.status}.`);
-    }
-
-    if (school.schema_name !== schemaName) {
-      throw createTenantError(500, 'TENANT_SCHEMA_MISMATCH', 'School registry schema configuration mismatch.');
-    }
-
-    status = school.status;
   }
 
   req.tenant = {

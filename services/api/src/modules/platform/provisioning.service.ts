@@ -19,6 +19,7 @@ export interface ProvisionSchoolRequest {
   schoolId: string;
   adminEmail: string;
   adminFullName: string;
+  adminPassword?: string;
   createdByAdminId: string;
 }
 
@@ -41,6 +42,7 @@ interface ProvisioningJobRow {
   step_payload: {
     adminEmail?: string;
     adminFullName?: string;
+    adminPasswordHash?: string;
     adminInvitation?: AdminInvitationPayload;
     verification?: {
       schemaExists: boolean;
@@ -56,7 +58,10 @@ interface ProvisioningJobRow {
 
 interface SchoolProvisionTargetRow {
   id: string;
+  code?: string;
   name: string;
+  contact_email?: string | null;
+  contact_phone?: string | null;
   timezone: string;
   status: SchoolStatus;
   server_id: string | null;
@@ -110,29 +115,61 @@ async function tableExistsInCurrentSchema(
 async function seedTenantDefaultsIfTablesExist(
   client: PoolClient,
   params: {
+    schoolId: string;
+    schoolCode: string;
+    schoolName: string;
+    contactEmail?: string | null;
+    contactPhone?: string | null;
     timezone: string;
+    adminEmail?: string;
+    adminFullName?: string;
+    adminPasswordHash?: string;
     invitation?: AdminInvitationPayload;
   }
 ): Promise<void> {
   if (await tableExistsInCurrentSchema(client, 'school_settings')) {
     await client.query(
       `INSERT INTO school_settings (
-         id, arrival_window_start, arrival_window_end, school_timezone,
-         auto_absence_enabled, auto_absence_evaluation_time, offline_sync_grace_minutes
-       ) VALUES (1, '04:00:00', '14:00:00', $1, TRUE, '14:00:00', 60)
-       ON CONFLICT (id) DO NOTHING`,
-      [params.timezone || env.DEFAULT_TIMEZONE]
+         school_name, school_code, principal_name, email, phone, timezone
+       ) VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (school_code) DO NOTHING`,
+      [
+        params.schoolName,
+        params.schoolCode,
+        params.adminFullName || params.invitation?.fullName || null,
+        params.contactEmail || params.adminEmail || params.invitation?.email || null,
+        params.contactPhone || null,
+        params.timezone || env.DEFAULT_TIMEZONE,
+      ]
+    );
+  }
+
+  if (await tableExistsInCurrentSchema(client, 'attendance_settings')) {
+    await client.query(
+      `INSERT INTO attendance_settings DEFAULT VALUES
+       ON CONFLICT DO NOTHING`
     );
   }
 
   if (await tableExistsInCurrentSchema(client, 'academic_years')) {
-    const year = new Date().getUTCFullYear();
+    const yearLabel = `${new Date().getUTCFullYear()}`;
     await client.query(
-      `INSERT INTO academic_years (name, start_date, end_date, is_current)
-       VALUES ($1, $2, $3, TRUE)
-       ON CONFLICT (name) DO NOTHING`,
-      [`${year}`, `${year}-01-01`, `${year}-12-31`]
+      `INSERT INTO academic_years (year_label, is_current)
+       VALUES ($1, TRUE)
+       ON CONFLICT (year_label) DO NOTHING`,
+      [yearLabel]
     );
+  }
+
+  if (await tableExistsInCurrentSchema(client, 'divisions')) {
+    for (const divName of ['PRIMARY', 'SECONDARY', 'TERTIARY']) {
+      await client.query(
+        `INSERT INTO divisions (name)
+         VALUES ($1)
+         ON CONFLICT (name) DO NOTHING`,
+        [divName]
+      );
+    }
   }
 
   if (await tableExistsInCurrentSchema(client, 'roles')) {
@@ -151,33 +188,55 @@ async function seedTenantDefaultsIfTablesExist(
     }
   }
 
-  if (params.invitation && (await tableExistsInCurrentSchema(client, 'users'))) {
-    // Seed an inactive invited Primary Administrator with an unguessable temporary hash
-    // until they complete activation via POST /api/v1/auth/activate.
-    const placeholderHash = await hashPassword(generateOpaqueToken(24));
-    const userRes = await client.query<{ id: string }>(
-      `INSERT INTO users (
-         staff_id, email, password_hash, full_name, is_primary_admin, is_active
-       ) VALUES ($1, $2, $3, $4, TRUE, FALSE)
-       ON CONFLICT (email) DO NOTHING
-       RETURNING id`,
-      [
-        params.invitation.staffId,
-        params.invitation.email,
-        placeholderHash,
-        params.invitation.fullName,
-      ]
-    );
+  if (await tableExistsInCurrentSchema(client, 'users')) {
+    let seededUserId: string | undefined;
 
-    const userId = userRes.rows[0]?.id;
-    if (userId && (await tableExistsInCurrentSchema(client, 'user_roles'))) {
+    if (params.adminPasswordHash && params.adminEmail) {
+      const userRes = await client.query<{ id: string }>(
+        `INSERT INTO users (
+           staff_id, email, password_hash, full_name, is_primary_admin, is_active
+         ) VALUES ('EMP-ADMIN-001', $1, $2, $3, TRUE, TRUE)
+         ON CONFLICT (email) DO UPDATE SET
+           password_hash = EXCLUDED.password_hash,
+           full_name = EXCLUDED.full_name,
+           is_primary_admin = TRUE,
+           is_active = TRUE,
+           updated_at = CURRENT_TIMESTAMP
+         RETURNING id`,
+        [
+          params.adminEmail.trim().toLowerCase(),
+          params.adminPasswordHash,
+          params.adminFullName?.trim() || 'School Administrator',
+        ]
+      );
+      seededUserId = userRes.rows[0]?.id;
+    } else if (params.invitation) {
+      // Fallback for token-based provisioning when no upfront password was set
+      const placeholderHash = await hashPassword(generateOpaqueToken(24));
+      const userRes = await client.query<{ id: string }>(
+        `INSERT INTO users (
+           staff_id, email, password_hash, full_name, is_primary_admin, is_active
+         ) VALUES ($1, $2, $3, $4, TRUE, FALSE)
+         ON CONFLICT (email) DO NOTHING
+         RETURNING id`,
+        [
+          params.invitation.staffId,
+          params.invitation.email,
+          placeholderHash,
+          params.invitation.fullName,
+        ]
+      );
+      seededUserId = userRes.rows[0]?.id;
+    }
+
+    if (seededUserId && (await tableExistsInCurrentSchema(client, 'user_roles'))) {
       await client.query(
         `INSERT INTO user_roles (user_id, role_id)
          SELECT $1, id
          FROM roles
          WHERE name = 'Main Administrator'
          ON CONFLICT DO NOTHING`,
-        [userId]
+        [seededUserId]
       );
     }
   }
@@ -250,6 +309,10 @@ export async function queueAndExecuteProvisioning(
       );
     }
 
+    const adminPasswordHash = request.adminPassword
+      ? await hashPassword(request.adminPassword)
+      : undefined;
+
     const jobRes = await client.query<ProvisioningJobRow>(
       `INSERT INTO provisioning_jobs (
          school_id, server_id, target_schema_name, status, current_step,
@@ -265,6 +328,7 @@ export async function queueAndExecuteProvisioning(
         JSON.stringify({
           adminEmail: request.adminEmail.trim().toLowerCase(),
           adminFullName: request.adminFullName.trim(),
+          ...(adminPasswordHash ? { adminPasswordHash } : {}),
         }),
         request.createdByAdminId,
       ]
@@ -305,7 +369,7 @@ export async function executeProvisioningJob(
     }
 
     const schoolRes = await client.query<SchoolProvisionTargetRow>(
-      `SELECT id, name, timezone, status, server_id, schema_name
+      `SELECT id, code, name, contact_email, contact_phone, timezone, status, server_id, schema_name
        FROM schools
        WHERE id = $1
        LIMIT 1`,
@@ -361,11 +425,17 @@ export async function executeProvisioningJob(
       });
     }
 
-    // Step 3: Default institutional data + invited Primary Admin preparation
+    // Step 3: Default institutional data + Primary Admin setup
+    const directPasswordHash = job.step_payload?.adminPasswordHash;
     let invitation = job.step_payload?.adminInvitation;
     let rawActivationToken: string | undefined;
 
-    if (!invitation && job.step_payload?.adminEmail && job.step_payload?.adminFullName) {
+    if (
+      !directPasswordHash &&
+      !invitation &&
+      job.step_payload?.adminEmail &&
+      job.step_payload?.adminFullName
+    ) {
       const built = buildAdminInvitation({
         email: job.step_payload.adminEmail,
         fullName: job.step_payload.adminFullName,
@@ -378,13 +448,21 @@ export async function executeProvisioningJob(
       job.id,
       'DEFAULT_DATA_SEEDING',
       'IN_PROGRESS',
-      invitation ? { adminInvitation: invitation } : undefined
+      !directPasswordHash && invitation ? { adminInvitation: invitation } : undefined
     );
 
     await dbManager.withSchoolSchema(school.id, async (client) => {
       await seedTenantDefaultsIfTablesExist(client, {
+        schoolId: school.id,
+        schoolCode: school.code || school.id,
+        schoolName: school.name,
+        contactEmail: school.contact_email,
+        contactPhone: school.contact_phone,
         timezone: school.timezone,
-        invitation,
+        adminEmail: job.step_payload?.adminEmail,
+        adminFullName: job.step_payload?.adminFullName,
+        adminPasswordHash: directPasswordHash,
+        invitation: directPasswordHash ? undefined : invitation,
       });
     });
 

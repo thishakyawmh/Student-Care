@@ -1,11 +1,16 @@
+import crypto from 'crypto';
 import { PoolClient } from 'pg';
 import { env } from '../../config/env';
+import { logger } from '../../config/logger';
 import { dbManager } from '../../database/connection-manager';
 import type { AuthContext, AuthRealm } from '../../middleware/authenticate';
 import type { SchoolStatus } from '@student-care/shared-types';
 import type {
+  ParentEmailOnlyInput,
   ParentLoginInput,
   ParentRegisterInput,
+  ParentResetPasswordInput,
+  ParentVerifyEmailInput,
   PlatformLoginInput,
   RefreshTokenInput,
   SchoolLoginInput,
@@ -19,6 +24,7 @@ import {
   verifyPassword,
   verifyRefreshToken,
 } from './token.util';
+import { sendParentVerificationEmail } from './email.service';
 
 export interface AuthenticatedUserSummary {
   id: string;
@@ -27,6 +33,7 @@ export interface AuthenticatedUserSummary {
   role: string;
   realm: AuthRealm;
   schoolId?: string;
+  schoolCode?: string;
   schoolName?: string;
   permissions: string[];
 }
@@ -347,50 +354,127 @@ export async function loginSchoolStaff(
       role: tenantAuth.primaryRole,
       realm: 'SCHOOL',
       schoolId: school.id,
+      schoolCode: school.code,
       schoolName: school.name,
       permissions: tenantAuth.permissions,
     },
   };
 }
 
+async function createParentVerificationCode(
+  client: PoolClient,
+  parentId: string,
+  purpose: 'EMAIL_VERIFY' | 'PASSWORD_RESET'
+): Promise<string> {
+  const code = String(crypto.randomInt(100000, 1000000));
+  const codeHash = hashToken(code);
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+  await client.query(
+    `UPDATE parent_verification_codes
+     SET used_at = CURRENT_TIMESTAMP
+     WHERE parent_identity_id = $1
+       AND purpose = $2
+       AND used_at IS NULL`,
+    [parentId, purpose]
+  );
+
+  await client.query(
+    `INSERT INTO parent_verification_codes (
+       parent_identity_id, purpose, code_hash, expires_at
+     ) VALUES ($1, $2, $3, $4)`,
+    [parentId, purpose, codeHash, expiresAt]
+  );
+
+  logger.info('Issued parent verification code', { parentId, purpose, code });
+  return code;
+}
+
 /**
  * Registers a new central Parent identity (`control.central_parent_identities`)
- * and returns an authenticated `PARENT`-realm session.
+ * with an unverified email and issues a 6-digit verification code.
  */
 export async function registerParent(
   input: ParentRegisterInput
-): Promise<AuthSessionResponse> {
+): Promise<
+  AuthSessionResponse & {
+    requiresEmailVerification: boolean;
+    emailDelivered: boolean;
+    devVerificationCode?: string;
+  }
+> {
   const passwordHash = await hashPassword(input.password);
+  const resolvedFirstName =
+    input.firstName?.trim() || input.fullName?.trim().split(/\s+/)[0] || '';
+  const resolvedLastName =
+    input.lastName?.trim() ||
+    input.fullName?.trim().split(/\s+/).slice(1).join(' ') ||
+    '';
+  const resolvedFullName =
+    input.fullName?.trim() || `${resolvedFirstName} ${resolvedLastName}`.trim();
 
-  const parent = await dbManager.withControlSchema(async (client) => {
-    const existing = await client.query<{ id: string }>(
-      `SELECT id
-       FROM central_parent_identities
-       WHERE LOWER(email) = LOWER($1)
-          OR ($2::varchar IS NOT NULL AND phone_number = $2)
-       LIMIT 1`,
-      [input.email, input.phoneNumber ?? null]
-    );
-
-    if (existing.rows.length > 0) {
-      throw createAuthServiceError(
-        409,
-        'ACCOUNT_EXISTS',
-        'A parent account with that email or phone number already exists.'
+  const { parent, verificationCode, emailDelivered } = await dbManager.withControlSchema(
+    async (client) => {
+      const existing = await client.query<{ id: string }>(
+        `SELECT id
+         FROM central_parent_identities
+         WHERE LOWER(email) = LOWER($1)
+            OR ($2::varchar IS NOT NULL AND phone_number = $2)
+         LIMIT 1`,
+        [input.email, input.phoneNumber ?? null]
       );
+
+      if (existing.rows.length > 0) {
+        throw createAuthServiceError(
+          409,
+          'ACCOUNT_EXISTS',
+          'A parent account with that email or phone number already exists.'
+        );
+      }
+
+      const inserted = await client.query<ParentIdentityRow>(
+        `INSERT INTO central_parent_identities (
+           first_name, last_name, full_name, email, phone_number, auth_provider, password_hash,
+           is_email_verified, is_active
+         ) VALUES ($1, $2, $3, $4, $5, 'LOCAL', $6, FALSE, TRUE)
+         RETURNING id, full_name, email, phone_number, password_hash, is_email_verified, is_active`,
+        [
+          resolvedFirstName,
+          resolvedLastName,
+          resolvedFullName,
+          input.email.toLowerCase(),
+          input.phoneNumber ?? null,
+          passwordHash,
+        ]
+      );
+
+      const createdParent = inserted.rows[0];
+      const otpCode = await createParentVerificationCode(
+        client,
+        createdParent.id,
+        'EMAIL_VERIFY'
+      );
+
+      let delivered = false;
+      try {
+        const delivery = await sendParentVerificationEmail({
+          to: createdParent.email,
+          fullName: createdParent.full_name ?? resolvedFullName,
+          code: otpCode,
+          purpose: 'EMAIL_VERIFY',
+        });
+        delivered = delivery.delivered;
+      } catch {
+        throw createAuthServiceError(
+          502,
+          'EMAIL_DELIVERY_FAILED',
+          'Could not send the verification email. Check the server SMTP settings and Gmail App Password.'
+        );
+      }
+
+      return { parent: createdParent, verificationCode: otpCode, emailDelivered: delivered };
     }
-
-    const inserted = await client.query<ParentIdentityRow>(
-      `INSERT INTO central_parent_identities (
-         full_name, email, phone_number, auth_provider, password_hash,
-         is_email_verified, is_active, last_login_at
-       ) VALUES ($1, $2, $3, 'LOCAL', $4, FALSE, TRUE, CURRENT_TIMESTAMP)
-       RETURNING id, full_name, email, phone_number, password_hash, is_email_verified, is_active`,
-      [input.fullName, input.email.toLowerCase(), input.phoneNumber ?? null, passwordHash]
-    );
-
-    return inserted.rows[0];
-  });
+  );
 
   const permissions = ['parent:self'];
   const context: AuthContext = {
@@ -405,15 +489,265 @@ export async function registerParent(
 
   return {
     ...tokens,
+    requiresEmailVerification: true,
+    emailDelivered,
+    ...(!emailDelivered && env.NODE_ENV !== 'production'
+      ? { devVerificationCode: verificationCode }
+      : {}),
     user: {
       id: parent.id,
       email: parent.email,
-      fullName: parent.full_name ?? input.fullName,
+      fullName: parent.full_name ?? resolvedFullName,
       role: 'PARENT',
       realm: 'PARENT',
       permissions,
     },
   };
+}
+
+/**
+ * Verifies a newly registered parent's email address with a 6-digit code.
+ */
+export async function verifyParentEmail(
+  input: ParentVerifyEmailInput
+): Promise<{ verified: boolean; email: string }> {
+  const codeHash = hashToken(input.code);
+
+  return dbManager.withControlSchema(async (client) => {
+    const parentRes = await client.query<{ id: string; email: string; is_email_verified: boolean }>(
+      `SELECT id, email, is_email_verified
+       FROM central_parent_identities
+       WHERE LOWER(email) = LOWER($1)
+       LIMIT 1`,
+      [input.email]
+    );
+
+    const parent = parentRes.rows[0] ?? null;
+    if (!parent) {
+      throw createAuthServiceError(404, 'ACCOUNT_NOT_FOUND', 'No parent account matches that email.');
+    }
+
+    if (parent.is_email_verified) {
+      return { verified: true, email: parent.email };
+    }
+
+    const codeRes = await client.query<{ id: string; code_hash: string; expires_at: Date | string }>(
+      `SELECT id, code_hash, expires_at
+       FROM parent_verification_codes
+       WHERE parent_identity_id = $1
+         AND purpose = 'EMAIL_VERIFY'
+         AND used_at IS NULL
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [parent.id]
+    );
+
+    const record = codeRes.rows[0] ?? null;
+    if (!record || new Date(record.expires_at) <= new Date() || record.code_hash !== codeHash) {
+      throw createAuthServiceError(
+        400,
+        'INVALID_VERIFICATION_CODE',
+        'Invalid or expired verification code.'
+      );
+    }
+
+    await client.query(
+      `UPDATE parent_verification_codes
+       SET used_at = CURRENT_TIMESTAMP
+       WHERE id = $1`,
+      [record.id]
+    );
+
+    await client.query(
+      `UPDATE central_parent_identities
+       SET is_email_verified = TRUE,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $1`,
+      [parent.id]
+    );
+
+    return { verified: true, email: parent.email };
+  });
+}
+
+/**
+ * Re-issues a fresh 6-digit email verification code for an unverified parent account.
+ */
+export async function resendParentVerificationCode(
+  input: ParentEmailOnlyInput
+): Promise<{ sent: boolean; emailDelivered?: boolean; devVerificationCode?: string }> {
+  return dbManager.withControlSchema(async (client) => {
+    const parentRes = await client.query<{
+      id: string;
+      email: string;
+      full_name: string | null;
+      is_email_verified: boolean;
+    }>(
+      `SELECT id, email, full_name, is_email_verified
+       FROM central_parent_identities
+       WHERE LOWER(email) = LOWER($1)
+       LIMIT 1`,
+      [input.email]
+    );
+
+    const parent = parentRes.rows[0] ?? null;
+    if (!parent || parent.is_email_verified) {
+      return { sent: true };
+    }
+
+    const code = await createParentVerificationCode(client, parent.id, 'EMAIL_VERIFY');
+    let emailDelivered = false;
+    try {
+      const delivery = await sendParentVerificationEmail({
+        to: parent.email,
+        fullName: parent.full_name,
+        code,
+        purpose: 'EMAIL_VERIFY',
+      });
+      emailDelivered = delivery.delivered;
+    } catch {
+      throw createAuthServiceError(
+        502,
+        'EMAIL_DELIVERY_FAILED',
+        'Could not resend the verification email. Check the server SMTP settings and Gmail App Password.'
+      );
+    }
+
+    return {
+      sent: true,
+      emailDelivered,
+      ...(!emailDelivered && env.NODE_ENV !== 'production'
+        ? { devVerificationCode: code }
+        : {}),
+    };
+  });
+}
+
+/**
+ * Sends a 6-digit verification code so a parent can reset a forgotten password.
+ */
+export async function requestParentPasswordReset(
+  input: ParentEmailOnlyInput
+): Promise<{ sent: boolean; emailDelivered?: boolean; devResetCode?: string }> {
+  return dbManager.withControlSchema(async (client) => {
+    const parentRes = await client.query<{
+      id: string;
+      email: string;
+      full_name: string | null;
+      is_active: boolean;
+    }>(
+      `SELECT id, email, full_name, is_active
+       FROM central_parent_identities
+       WHERE LOWER(email) = LOWER($1)
+       LIMIT 1`,
+      [input.email]
+    );
+
+    const parent = parentRes.rows[0] ?? null;
+    if (!parent || !parent.is_active) {
+      return { sent: true };
+    }
+
+    const code = await createParentVerificationCode(client, parent.id, 'PASSWORD_RESET');
+    let emailDelivered = false;
+    try {
+      const delivery = await sendParentVerificationEmail({
+        to: parent.email,
+        fullName: parent.full_name,
+        code,
+        purpose: 'PASSWORD_RESET',
+      });
+      emailDelivered = delivery.delivered;
+    } catch {
+      throw createAuthServiceError(
+        502,
+        'EMAIL_DELIVERY_FAILED',
+        'Could not send the password reset email. Check the server SMTP settings and Gmail App Password.'
+      );
+    }
+
+    return {
+      sent: true,
+      emailDelivered,
+      ...(!emailDelivered && env.NODE_ENV !== 'production' ? { devResetCode: code } : {}),
+    };
+  });
+}
+
+/**
+ * Resets a parent's password after verifying the 6-digit reset code.
+ */
+export async function confirmParentPasswordReset(
+  input: ParentResetPasswordInput
+): Promise<{ reset: boolean }> {
+  const codeHash = hashToken(input.code);
+  const newPasswordHash = await hashPassword(input.newPassword);
+
+  return dbManager.withControlSchema(async (client) => {
+    const parentRes = await client.query<{ id: string }>(
+      `SELECT id
+       FROM central_parent_identities
+       WHERE LOWER(email) = LOWER($1)
+       LIMIT 1`,
+      [input.email]
+    );
+
+    const parent = parentRes.rows[0] ?? null;
+    if (!parent) {
+      throw createAuthServiceError(
+        400,
+        'INVALID_RESET_CODE',
+        'Invalid or expired password reset code.'
+      );
+    }
+
+    const codeRes = await client.query<{ id: string; code_hash: string; expires_at: Date | string }>(
+      `SELECT id, code_hash, expires_at
+       FROM parent_verification_codes
+       WHERE parent_identity_id = $1
+         AND purpose = 'PASSWORD_RESET'
+         AND used_at IS NULL
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [parent.id]
+    );
+
+    const record = codeRes.rows[0] ?? null;
+    if (!record || new Date(record.expires_at) <= new Date() || record.code_hash !== codeHash) {
+      throw createAuthServiceError(
+        400,
+        'INVALID_RESET_CODE',
+        'Invalid or expired password reset code.'
+      );
+    }
+
+    await client.query(
+      `UPDATE parent_verification_codes
+       SET used_at = CURRENT_TIMESTAMP
+       WHERE id = $1`,
+      [record.id]
+    );
+
+    await client.query(
+      `UPDATE central_parent_identities
+       SET password_hash = $1,
+           is_email_verified = TRUE,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $2`,
+      [newPasswordHash, parent.id]
+    );
+
+    await client.query(
+      `UPDATE refresh_tokens
+       SET revoked_at = CURRENT_TIMESTAMP
+       WHERE subject_id = $1
+         AND realm = 'PARENT'
+         AND revoked_at IS NULL`,
+      [parent.id]
+    );
+
+    return { reset: true };
+  });
 }
 
 /**
@@ -442,6 +776,14 @@ export async function loginParent(input: ParentLoginInput): Promise<AuthSessionR
 
   if (!parent.is_active) {
     throw createAuthServiceError(403, 'ACCOUNT_DISABLED', 'Parent account is disabled.');
+  }
+
+  if (!parent.is_email_verified) {
+    throw createAuthServiceError(
+      403,
+      'EMAIL_NOT_VERIFIED',
+      'Please verify your email address with the 6-digit code before signing in.'
+    );
   }
 
   await dbManager.withControlSchema(async (client) => {
@@ -599,6 +941,7 @@ export async function refreshAccessToken(
         role: tenantUser.primaryRole,
         realm: 'SCHOOL',
         schoolId: school.id,
+        schoolCode: school.code,
         schoolName: school.name,
         permissions: tenantUser.permissions,
       },

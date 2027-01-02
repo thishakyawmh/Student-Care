@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
     DataTable,
     Column,
@@ -9,6 +9,7 @@ import {
     ConfirmationModal,
 } from '@student-care/shared-ui';
 import { mockTeachers, TeacherRecord, StaffRole } from '@/lib/mock-data/school-data';
+import { apiRequest, getSchoolToken } from '@/lib/api-client';
 
 const STAFF_ROLES: StaffRole[] = [
     'Section Head',
@@ -36,6 +37,31 @@ export default function StaffDirectoryPage() {
     const [designation, setDesignation] = useState('Senior Teacher');
     const [newRole, setNewRole] = useState<StaffRole>('Subject Teacher');
 
+    useEffect(() => {
+        if (!getSchoolToken()) return;
+        apiRequest<Array<{ id: string; fullName?: string; name?: string; email: string; phone?: string; designation?: string; role?: string; isActive?: boolean; status?: string }>>('/api/v1/staff')
+            .then((rows) => {
+                if (Array.isArray(rows) && rows.length > 0) {
+                    setTeachers(
+                        rows.map((r) => ({
+                            id: r.id,
+                            name: r.fullName || r.name || r.email,
+                            email: r.email,
+                            phone: r.phone || '+94 77 000 0000',
+                            designation: r.designation || 'Academic Staff',
+                            role: (STAFF_ROLES.includes(r.role as StaffRole) ? r.role : 'Subject Teacher') as StaffRole,
+                            subjects: [],
+                            assignedClasses: [],
+                            status: r.status === 'INACTIVE' || r.isActive === false ? 'ON_LEAVE' : 'ACTIVE',
+                        }))
+                    );
+                }
+            })
+            .catch(() => {
+                // Keep offline fallback
+            });
+    }, []);
+
     const showToast = (msg: string) => {
         setToastMessage(msg);
         setTimeout(() => setToastMessage(null), 3000);
@@ -50,12 +76,32 @@ export default function StaffDirectoryPage() {
             t.email.toLowerCase().includes(search.toLowerCase())
     );
 
-    const handleAddTeacher = (e: React.FormEvent) => {
+    const handleAddTeacher = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!name.trim() || !email.trim()) return;
 
+        let createdId = `tch-${Date.now()}`;
+        if (getSchoolToken()) {
+            try {
+                const res = await apiRequest<{ id: string }>('/api/v1/staff', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        fullName: name.trim(),
+                        email: email.trim(),
+                        phone: phone.trim() || '+94 77 000 0000',
+                        designation: designation.trim(),
+                        roleName: newRole,
+                    }),
+                });
+                if (res?.id) createdId = res.id;
+            } catch (err) {
+                showToast(err instanceof Error ? err.message : 'Failed to add staff member.');
+                return;
+            }
+        }
+
         const newT: TeacherRecord = {
-            id: `tch-${Date.now()}`,
+            id: createdId,
             name: name.trim(),
             email: email.trim(),
             phone: phone.trim() || '+94 77 000 0000',
@@ -80,9 +126,20 @@ export default function StaffDirectoryPage() {
         setSelectedRole(teacher.role);
     };
 
-    const handleSaveRole = (e: React.FormEvent) => {
+    const handleSaveRole = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!roleTarget) return;
+
+        if (getSchoolToken()) {
+            try {
+                await apiRequest(`/api/v1/staff/${encodeURIComponent(roleTarget.id)}/role`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ roleName: selectedRole }),
+                });
+            } catch {
+                // Keep local update if targeting mock ID
+            }
+        }
 
         setTeachers((prev) =>
             prev.map((t) => (t.id === roleTarget.id ? { ...t, role: selectedRole } : t))
@@ -91,9 +148,18 @@ export default function StaffDirectoryPage() {
         setRoleTarget(null);
     };
 
-    const handleConfirmRemove = () => {
+    const handleConfirmRemove = async () => {
         if (!removeTarget) return;
         const removedName = removeTarget.name;
+        if (getSchoolToken()) {
+            try {
+                await apiRequest(`/api/v1/staff/${encodeURIComponent(removeTarget.id)}`, {
+                    method: 'DELETE',
+                });
+            } catch {
+                // Ignore if removing mock row
+            }
+        }
         setTeachers((prev) => prev.filter((t) => t.id !== removeTarget.id));
         setRemoveTarget(null);
         showToast(`Removed ${removedName} from the staff directory.`);

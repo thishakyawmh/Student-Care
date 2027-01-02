@@ -1,22 +1,48 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { DataTable, Column } from '@student-care/shared-ui';
 import { mockStudents } from '@/lib/mock-data/school-data';
+import { apiRequest, getSchoolToken } from '@/lib/api-client';
 
 export default function GuardiansDirectoryPage() {
     const [search, setSearch] = useState('');
+    const [guardiansList, setGuardiansList] = useState(() =>
+        mockStudents.map((s) => ({
+            id: s.id,
+            guardianName: s.guardianName,
+            guardianPhone: s.guardianPhone,
+            guardianRelation: s.guardianRelation,
+            studentName: s.name,
+            admissionNo: s.admissionNo,
+            section: s.section,
+            address: s.address,
+        }))
+    );
 
-    const guardiansList = mockStudents.map((s) => ({
-        id: s.id,
-        guardianName: s.guardianName,
-        guardianPhone: s.guardianPhone,
-        guardianRelation: s.guardianRelation,
-        studentName: s.name,
-        admissionNo: s.admissionNo,
-        section: s.section,
-        address: s.address,
-    }));
+    useEffect(() => {
+        if (!getSchoolToken()) return;
+        apiRequest<Array<{ id: string; fullName?: string; name?: string; phone?: string; relationship?: string; studentName?: string; admissionNo?: string; section?: string; address?: string }>>('/api/v1/guardians')
+            .then((rows) => {
+                if (Array.isArray(rows) && rows.length > 0) {
+                    setGuardiansList(
+                        rows.map((g) => ({
+                            id: g.id,
+                            guardianName: g.fullName || g.name || 'Guardian',
+                            guardianPhone: g.phone || '+94 77 000 0000',
+                            guardianRelation: g.relationship || 'Guardian',
+                            studentName: g.studentName || 'Linked Student',
+                            admissionNo: g.admissionNo || 'N/A',
+                            section: g.section || '-',
+                            address: g.address || 'Sri Lanka',
+                        }))
+                    );
+                }
+            })
+            .catch(() => {
+                // Keep offline fallback
+            });
+    }, []);
 
     const filteredGuardians = guardiansList.filter(
         (g) =>

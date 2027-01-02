@@ -12,14 +12,16 @@ import { colors } from '../theme/colors';
 import { m3Shape, m3Typography, m3FontFamily } from '../theme/tokens';
 import { MaterialTopBar } from '../components/MaterialTopBar';
 import { StudentProfileModal } from '../components/StudentProfileModal';
-import { LinkedChild, ParentNotice } from '../mock/parent-mock-data';
+import { LinkStudentPromptCard } from '../components/LinkStudentPromptCard';
+import { LinkedChild, ParentNotice } from '../types/parent-types';
 import type { DockTab } from '../../App';
 
 interface HomeScreenProps {
-  child: LinkedChild;
+  child?: LinkedChild;
   notices: ParentNotice[];
   onOpenChildSwitcher: () => void;
   onOpenProfile: () => void;
+  onLinkStudent: () => void;
   onNavigateTab: (tab: DockTab) => void;
 }
 
@@ -66,19 +68,30 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   notices,
   onOpenChildSwitcher,
   onOpenProfile,
+  onLinkStudent,
   onNavigateTab,
 }) => {
   const [showStudentProfile, setShowStudentProfile] = useState(false);
   const emergencyNotice = notices.find((n) => n.priority === 'EMERGENCY');
   const latestNotice = notices[1] || notices[0];
   const unreadCount = notices.filter((n) => !n.isRead).length;
-  const safety = getSafetyStatus(child.todayStatus);
-  const studentInitials = child.name
-    .split(' ')
-    .slice(0, 2)
-    .map((p) => p[0])
-    .join('')
-    .toUpperCase();
+  const safety = child
+    ? getSafetyStatus(child.todayStatus)
+    : {
+        headline: 'Awaiting Student Link',
+        pill: 'No student linked',
+        icon: 'person-add-alt-1' as const,
+        fg: colors.primary,
+        bg: colors.secondaryContainer,
+      };
+  const studentInitials = child
+    ? child.name
+        .split(' ')
+        .slice(0, 2)
+        .map((p) => p[0])
+        .join('')
+        .toUpperCase()
+    : '';
 
   return (
     <ScrollView
@@ -92,42 +105,46 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         onOpenProfile={onOpenProfile}
       />
 
-      {/* Student Profile Card (Top Hero Identity Section) */}
-      <TouchableOpacity
-        style={styles.studentProfileCard}
-        onPress={onOpenChildSwitcher}
-        activeOpacity={0.8}
-        accessibilityRole="button"
-        accessibilityLabel={`Student profile for ${child.name}. Tap to switch student.`}
-      >
-        <View style={styles.studentAvatarWrap}>
-          <View style={styles.studentAvatar}>
-            <Text style={styles.studentAvatarText}>{studentInitials}</Text>
+      {/* Student Profile Card or Link Student Prompt */}
+      {child ? (
+        <TouchableOpacity
+          style={styles.studentProfileCard}
+          onPress={onOpenChildSwitcher}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel={`Student profile for ${child.name}. Tap to switch student.`}
+        >
+          <View style={styles.studentAvatarWrap}>
+            <View style={styles.studentAvatar}>
+              <Text style={styles.studentAvatarText}>{studentInitials}</Text>
+            </View>
+            <View
+              style={[
+                styles.studentStatusDot,
+                { backgroundColor: safety.fg },
+              ]}
+            />
           </View>
-          <View
-            style={[
-              styles.studentStatusDot,
-              { backgroundColor: safety.fg },
-            ]}
-          />
-        </View>
 
-        <View style={styles.studentDetailsCol}>
-          <Text style={styles.studentName} numberOfLines={1}>
-            {child.name}
-          </Text>
-          <Text style={styles.studentGrade} numberOfLines={1}>
-            {child.section} • {child.admissionNo}
-          </Text>
-          <Text style={styles.studentSchool} numberOfLines={1}>
-            {child.schoolName}
-          </Text>
-        </View>
+          <View style={styles.studentDetailsCol}>
+            <Text style={styles.studentName} numberOfLines={1}>
+              {child.name}
+            </Text>
+            <Text style={styles.studentGrade} numberOfLines={1}>
+              {child.section} • {child.admissionNo}
+            </Text>
+            <Text style={styles.studentSchool} numberOfLines={1}>
+              {child.schoolName}
+            </Text>
+          </View>
 
-        <View style={styles.switchPill}>
-          <MaterialIcons name="keyboard-arrow-down" size={20} color={colors.onPrimaryContainer} />
-        </View>
-      </TouchableOpacity>
+          <View style={styles.switchPill}>
+            <MaterialIcons name="keyboard-arrow-down" size={20} color={colors.onPrimaryContainer} />
+          </View>
+        </TouchableOpacity>
+      ) : (
+        <LinkStudentPromptCard onLinkStudent={onLinkStudent} />
+      )}
 
       {/* Morning Roll Call Card (Material 3 Two-Zone Expressive Card) */}
       <TouchableOpacity
@@ -148,7 +165,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
           <View style={styles.timeBadge}>
             <MaterialIcons name="access-time" size={14} color={colors.primary} />
-            <Text style={styles.timeBadgeText}>{child.todayTime}</Text>
+            <Text style={styles.timeBadgeText}>{child ? child.todayTime : '--:--'}</Text>
           </View>
         </View>
 
@@ -156,13 +173,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <View style={styles.heroMetricBox}>
             <View style={styles.metricHeaderRow}>
               <Text style={styles.metricLabel}>Term Rate</Text>
-              <Text style={styles.metricValue}>{child.attendanceRate}%</Text>
+              <Text style={styles.metricValue}>{child ? `${child.attendanceRate}%` : '--%'}</Text>
             </View>
             <View style={styles.metricTrack}>
               <View
                 style={[
                   styles.metricFill,
-                  { width: `${Math.min(100, child.attendanceRate)}%`, backgroundColor: safety.fg },
+                  {
+                    width: `${child ? Math.min(100, child.attendanceRate) : 0}%`,
+                    backgroundColor: safety.fg,
+                  },
                 ]}
               />
             </View>
@@ -186,7 +206,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             },
             {
               title: 'Term Results',
-              subtitle: `Avg ${child.termAverage}% • Rank ${child.classRank}`,
+              subtitle: child ? `Avg ${child.termAverage}% • Rank ${child.classRank}` : 'Link student to view',
               icon: 'insights' as const,
               iconColor: colors.success,
               iconBg: colors.successSurface,
@@ -204,16 +224,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             },
             {
               title: 'School Office',
-              subtitle: 'Emergency & desk',
+              subtitle: child ? 'Emergency & desk' : 'Link student first',
               icon: 'call' as const,
               iconColor: colors.onPrimaryContainer,
               iconBg: colors.surfaceContainer,
               tileBg: colors.surface,
-              onPress: () =>
+              onPress: () => {
+                if (!child) {
+                  onLinkStudent();
+                  return;
+                }
                 Alert.alert(
                   'School Administrative Contact',
                   `${child.schoolName}\nPhone: +94 11 269 5503\nEmergency Desk: Ext. 104`
-                ),
+                );
+              },
             },
           ].map((tile) => (
             <TouchableOpacity
@@ -238,7 +263,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
           <TouchableOpacity
             style={styles.fullWidthTile}
-            onPress={() => setShowStudentProfile(true)}
+            onPress={() => (child ? setShowStudentProfile(true) : onLinkStudent())}
             activeOpacity={0.8}
           >
             <View style={styles.fullWidthTileLeft}>
@@ -250,7 +275,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   Student Profile
                 </Text>
                 <Text style={styles.tileSubtitle} numberOfLines={1}>
-                  {child.name} • Adm {child.admissionNo}
+                  {child
+                    ? `${child.name} • Adm ${child.admissionNo}`
+                    : 'No student linked — tap to link a student'}
                 </Text>
               </View>
             </View>
@@ -277,12 +304,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
         <View style={styles.kpiRow}>
           <View style={styles.kpiItem}>
-            <Text style={styles.kpiValue}>{child.termAverage}%</Text>
+            <Text style={styles.kpiValue}>{child ? `${child.termAverage}%` : '--%'}</Text>
             <Text style={styles.kpiLabel}>Term Average</Text>
           </View>
           <View style={styles.kpiDivider} />
           <View style={styles.kpiItem}>
-            <Text style={styles.kpiValue}>{child.classRank}</Text>
+            <Text style={styles.kpiValue}>{child ? child.classRank : '--'}</Text>
             <Text style={styles.kpiLabel}>Class Rank</Text>
           </View>
         </View>
@@ -335,12 +362,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </TouchableOpacity>
       ) : null}
 
-      <StudentProfileModal
-        visible={showStudentProfile}
-        child={child}
-        onClose={() => setShowStudentProfile(false)}
-        onSwitchStudent={onOpenChildSwitcher}
-      />
+      {child ? (
+        <StudentProfileModal
+          visible={showStudentProfile}
+          child={child}
+          onClose={() => setShowStudentProfile(false)}
+          onSwitchStudent={onOpenChildSwitcher}
+        />
+      ) : null}
     </ScrollView>
   );
 };

@@ -7,6 +7,13 @@ export interface ProvinceDistribution {
   barWidthPct?: number;
 }
 
+export interface DistrictBreakdownItem {
+  district: string;
+  province: string;
+  schoolCount: number;
+  studentCount: number;
+}
+
 export interface DistrictDistribution {
   district: string;
   province: string;
@@ -18,6 +25,14 @@ export interface DistrictDistribution {
   y: number;
 }
 
+export interface AttendanceTrendPoint {
+  date: string;
+  label: string;
+  presentCount: number;
+  totalMarked: number;
+  rate: number;
+}
+
 export interface PlatformKPIs {
   totalSchools: number;
   activeSchools: number;
@@ -26,6 +41,7 @@ export interface PlatformKPIs {
   totalStudents: number;
   activeStudents: number;
   totalParents: number;
+  linkedParents?: number;
   linkedParentsPercentage: number;
   averageAttendanceToday: number;
   activePercentage?: number;

@@ -2,31 +2,36 @@
 
 import React, { useState, Suspense } from 'react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { InputField } from '@student-care/shared-ui';
+import { platformApiRequest } from '@/lib/api-client';
+import { saveSchoolSession, SchoolSession } from '@/lib/school-api-client';
 
 function AccountActivationContent() {
-    const router = useRouter();
     const searchParams = useSearchParams();
-    const initialToken = searchParams.get('token') || 'SC-INV-78492';
+    const initialSchoolId = searchParams.get('schoolId') || '';
+    const initialToken = searchParams.get('token') || '';
 
+    const [schoolId, setSchoolId] = useState(initialSchoolId);
     const [token, setToken] = useState(initialToken);
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [acceptedTerms, setAcceptedTerms] = useState(false);
     const [error, setError] = useState('');
+    const [isSubmitting, setIsSubmitting] = useState(false);
     const [isActivated, setIsActivated] = useState(false);
+    const [activatedEmail, setActivatedEmail] = useState('');
 
-    // Demo invited identity
-    const inviteeDetails = {
-        name: 'Mr. Nimal Senanayake',
-        email: 'n.senanayake@maliyadeva.edu.lk',
-        role: 'School Administrator',
-        schoolName: 'Maliyadeva College (Kurunegala)',
-    };
-
-    const handleActivate = (e: React.FormEvent) => {
+    const handleActivate = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!schoolId.trim()) {
+            setError('School ID is required.');
+            return;
+        }
+        if (!token.trim()) {
+            setError('Invitation token is required.');
+            return;
+        }
         if (password.length < 8) {
             setError('Password must be at least 8 characters long.');
             return;
@@ -41,7 +46,24 @@ function AccountActivationContent() {
         }
 
         setError('');
-        setIsActivated(true);
+        setIsSubmitting(true);
+        try {
+            const session = await platformApiRequest<SchoolSession>('/api/v1/auth/activate', {
+                method: 'POST',
+                body: JSON.stringify({
+                    schoolId: schoolId.trim().toLowerCase(),
+                    token: token.trim(),
+                    password,
+                }),
+            });
+            saveSchoolSession(session);
+            setActivatedEmail(session.user?.email || '');
+            setIsActivated(true);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Activation failed.');
+        } finally {
+            setIsSubmitting(false);
+        }
     };
 
     if (isActivated) {
@@ -57,17 +79,17 @@ function AccountActivationContent() {
                     <div className="space-y-2">
                         <h1 className="text-xl font-bold text-[#1f1f1f]">Account Activated!</h1>
                         <p className="text-xs text-[#444746]">
-                            Your administrator credentials have been initialized for{' '}
-                            <span className="font-semibold text-[#1f1f1f]">{inviteeDetails.schoolName}</span>.
+                            Your administrator credentials have been activated
+                            {activatedEmail ? ` for ${activatedEmail}` : ''}.
                         </p>
                     </div>
 
                     <div className="pt-2">
                         <Link
-                            href="/"
+                            href="/login/school"
                             className="w-full py-2.5 bg-[#0b57d0] hover:bg-[#0842a0] text-white text-sm font-semibold rounded-full flex items-center justify-center transition-colors shadow-sm"
                         >
-                            Proceed to Platform Admin Dashboard
+                            Sign In to School Portal
                         </Link>
                     </div>
                 </div>
@@ -78,31 +100,12 @@ function AccountActivationContent() {
     return (
         <div className="min-h-screen bg-[#f8fafd] flex flex-col justify-center items-center p-4">
             <div className="w-full max-w-md bg-white rounded-[28px] border border-[#e2e7ee] p-8 shadow-sm space-y-6">
-                {/* Brand header */}
                 <div className="flex flex-col items-center text-center space-y-2">
-                    <div className="w-12 h-12 rounded-xl bg-[#0b57d0] flex items-center justify-center text-white font-bold text-lg shadow-sm">
-                        SC
-                    </div>
+                    <img src="/logo.png" alt="Student Care" className="w-16 h-16 object-contain" />
                     <h1 className="text-xl font-bold text-[#1f1f1f]">Activate Your Administrator Account</h1>
                     <p className="text-xs text-[#444746]">
-                        Complete invitation activation for the Student Care National Portal.
+                        Enter your invitation token and set your administrator password.
                     </p>
-                </div>
-
-                {/* Invited details box */}
-                <div className="bg-[#f8fafd] p-4 rounded-2xl border border-[#e2e7ee] space-y-1.5 text-xs">
-                    <div className="flex justify-between">
-                        <span className="text-[#444746]">Invitee:</span>
-                        <span className="font-semibold text-[#1f1f1f]">{inviteeDetails.name}</span>
-                    </div>
-                    <div className="flex justify-between">
-                        <span className="text-[#444746]">Assigned Role:</span>
-                        <span className="font-semibold text-[#0b57d0]">{inviteeDetails.role}</span>
-                    </div>
-                    <div className="flex justify-between">
-                        <span className="text-[#444746]">Institution:</span>
-                        <span className="font-semibold text-[#1f1f1f]">{inviteeDetails.schoolName}</span>
-                    </div>
                 </div>
 
                 {error && (
@@ -111,8 +114,21 @@ function AccountActivationContent() {
                     </p>
                 )}
 
-                {/* Password Form */}
                 <form onSubmit={handleActivate} className="space-y-4">
+                    <InputField
+                        label="School ID *"
+                        value={schoolId}
+                        onChange={(e) => setSchoolId(e.target.value)}
+                        placeholder="e.g. sch_ananda_001"
+                    />
+
+                    <InputField
+                        label="Invitation Token *"
+                        value={token}
+                        onChange={(e) => setToken(e.target.value)}
+                        placeholder="Paste invitation token"
+                    />
+
                     <InputField
                         label="Create New Password *"
                         type="password"
@@ -143,9 +159,10 @@ function AccountActivationContent() {
 
                     <button
                         type="submit"
-                        className="w-full py-2.5 bg-[#0b57d0] hover:bg-[#0842a0] text-white text-sm font-semibold rounded-full transition-colors shadow-sm"
+                        disabled={isSubmitting}
+                        className="w-full py-2.5 bg-[#0b57d0] hover:bg-[#0842a0] disabled:opacity-60 text-white text-sm font-semibold rounded-full transition-colors shadow-sm"
                     >
-                        Activate Account & Log In
+                        {isSubmitting ? 'Activating...' : 'Activate Account & Continue'}
                     </button>
                 </form>
             </div>

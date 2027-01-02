@@ -4,6 +4,9 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Stepper, InputField, Button } from '@student-care/shared-ui';
+import { BackButton } from '@/components/BackButton';
+import { PasswordField } from '@/components/PasswordField';
+import { getPlatformToken, platformApiRequest } from '@/lib/api-client';
 
 interface RegistrationFormData {
     // Step 1: Institutional Details
@@ -17,12 +20,13 @@ interface RegistrationFormData {
     division: string;
     address: string;
 
-    // Step 2: Administrative Contact
+    // Step 2: Administrative Contact & Portal Credentials
     principalName: string;
     contactEmail: string;
     contactPhone: string;
     adminName: string;
     adminEmail: string;
+    adminPassword: string;
     adminPhone: string;
 
     // Step 3: Confirmation
@@ -44,6 +48,7 @@ const initialForm: RegistrationFormData = {
     contactPhone: '',
     adminName: '',
     adminEmail: '',
+    adminPassword: '',
     adminPhone: '',
     agreedToTerms: false,
 };
@@ -54,11 +59,14 @@ export default function RegisterSchoolPage() {
     const [formData, setFormData] = useState<RegistrationFormData>(initialForm);
     const [errors, setErrors] = useState<Partial<Record<keyof RegistrationFormData, string>>>({});
     const [isSuccess, setIsSuccess] = useState(false);
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [submitError, setSubmitError] = useState('');
     const [createdSchoolId, setCreatedSchoolId] = useState('');
+    const [copiedCredentials, setCopiedCredentials] = useState(false);
 
     const steps = [
         { title: 'School Details', description: 'Institutional info & location' },
-        { title: 'Administrator', description: 'Principal & portal head' },
+        { title: 'Administrator', description: 'Principal & login password' },
         { title: 'Review & Confirm', description: 'Verify accreditation' },
     ];
 
@@ -94,7 +102,10 @@ export default function RegisterSchoolPage() {
         if (!formData.contactPhone.trim()) errs.contactPhone = 'Official contact phone is required';
         if (!formData.adminName.trim()) errs.adminName = 'School admin name is required';
         if (!formData.adminEmail.trim() || !formData.adminEmail.includes('@')) {
-            errs.adminEmail = 'School admin email is required for invitation';
+            errs.adminEmail = 'School admin login email is required';
+        }
+        if (!formData.adminPassword || formData.adminPassword.length < 8) {
+            errs.adminPassword = 'Password must be at least 8 characters long';
         }
         setErrors(errs);
         return Object.keys(errs).length === 0;
@@ -108,10 +119,42 @@ export default function RegisterSchoolPage() {
         }
     };
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!formData.agreedToTerms) {
             setErrors((prev) => ({ ...prev, agreedToTerms: 'You must confirm accreditation compliance' }));
+            return;
+        }
+
+        setSubmitError('');
+        if (getPlatformToken()) {
+            setIsSubmitting(true);
+            try {
+                const res = await platformApiRequest<{
+                    school: { id: string; code?: string };
+                }>('/api/v1/platform/schools', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        code: formData.code.trim().toUpperCase(),
+                        name: formData.name.trim(),
+                        province: formData.province,
+                        district: formData.district.trim(),
+                        address: formData.address.trim(),
+                        contactEmail: formData.contactEmail.trim(),
+                        contactPhone: formData.contactPhone.trim(),
+                        adminEmail: formData.adminEmail.trim(),
+                        adminFullName: formData.adminName.trim(),
+                        adminPassword: formData.adminPassword,
+                        autoProvision: true,
+                    }),
+                });
+                setCreatedSchoolId(res.school.id);
+                setIsSuccess(true);
+            } catch (err) {
+                setSubmitError(err instanceof Error ? err.message : 'Failed to provision school.');
+            } finally {
+                setIsSubmitting(false);
+            }
             return;
         }
 
@@ -143,13 +186,42 @@ export default function RegisterSchoolPage() {
                             <span className="font-mono font-medium text-[#1f1f1f]">{createdSchoolId}</span>
                         </div>
                         <div className="flex justify-between">
-                            <span className="text-[#444746]">Initial Status:</span>
-                            <span className="font-medium text-[#b06000] bg-[#fef7e0] px-2.5 py-0.5 rounded-full">Pending Verification</span>
+                            <span className="text-[#444746]">School Code:</span>
+                            <span className="font-mono font-medium text-[#1f1f1f]">{formData.code.trim().toUpperCase()}</span>
                         </div>
                         <div className="flex justify-between">
-                            <span className="text-[#444746]">Admin Invitation Email:</span>
+                            <span className="text-[#444746]">Initial Status:</span>
+                            <span className="font-medium text-[#137333] bg-[#e6f4ea] px-2.5 py-0.5 rounded-full">
+                                Active &amp; Ready for Login
+                            </span>
+                        </div>
+                        <div className="flex justify-between">
+                            <span className="text-[#444746]">School Portal Login Email:</span>
                             <span className="font-medium text-[#1f1f1f]">{formData.adminEmail}</span>
                         </div>
+                    </div>
+
+                    <div className="p-4 bg-[#f0f4f9] rounded-2xl border border-[#c2d7fa] text-left space-y-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-[#041e49]">
+                                School Login Ready Immediately
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const text = `School Code: ${formData.code.trim().toUpperCase()}\nLogin Email: ${formData.adminEmail.trim()}\nPassword: ${formData.adminPassword}\nPortal URL: ${window.location.origin}/login/school`;
+                                    navigator.clipboard?.writeText(text);
+                                    setCopiedCredentials(true);
+                                    setTimeout(() => setCopiedCredentials(false), 2500);
+                                }}
+                                className="px-3 py-1 rounded-full bg-white border border-[#c2d7fa] text-[#0b57d0] font-medium hover:bg-[#d3e3fd] transition-colors"
+                            >
+                                {copiedCredentials ? 'Copied Credentials' : 'Copy Login Details'}
+                            </button>
+                        </div>
+                        <p className="text-[#444746]">
+                            The school administrator can sign in right away at <span className="font-mono text-[#1f1f1f]">/login/school</span>. You can also update this password anytime from the School Profile page.
+                        </p>
                     </div>
 
                     <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
@@ -179,18 +251,10 @@ export default function RegisterSchoolPage() {
         <div className="max-w-6xl mx-auto space-y-8">
             {/* Header */}
             <div>
-                <Link
-                    href="/schools"
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0b57d0] hover:underline mb-2"
-                >
-                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                    </svg>
-                    <span>Back to Schools</span>
-                </Link>
+                <BackButton href="/schools" label="Back to Schools" className="mb-3" />
                 <h1 className="text-[26px] font-medium text-[#1f1f1f] tracking-tight">Register New School</h1>
                 <p className="text-sm text-[#444746]">
-                    Onboard a school onto the national platform and invite its primary school administrator.
+                    Onboard a school onto the platform and configure its immediate school portal login credentials.
                 </p>
             </div>
 
@@ -199,6 +263,11 @@ export default function RegisterSchoolPage() {
 
             {/* Wizard Form Cards */}
             <div className="bg-white rounded-2xl border border-[#e2e7ee] p-6 md:p-8 shadow-none">
+                {submitError && (
+                    <div className="mb-4 p-3 bg-[#fce8e6] text-[#c5221f] text-xs font-medium rounded-xl">
+                        {submitError}
+                    </div>
+                )}
                 {/* Step 1: Institutional Info */}
                 {currentStep === 1 && (
                     <div className="space-y-4">
@@ -338,9 +407,12 @@ export default function RegisterSchoolPage() {
                             </div>
 
                             <div className="md:col-span-2 pt-2 border-t border-[#eff3f8]">
-                                <h3 className="text-xs font-medium text-[#0b57d0] uppercase tracking-wider mb-2">
-                                    Primary Portal Administrator (Invitee)
+                                <h3 className="text-xs font-medium text-[#0b57d0] uppercase tracking-wider mb-1">
+                                    School Portal Login Credentials
                                 </h3>
+                                <p className="text-xs text-[#444746]">
+                                    Used directly at the School Portal login screen (<span className="font-mono">/login/school</span>).
+                                </p>
                             </div>
 
                             <InputField
@@ -352,12 +424,25 @@ export default function RegisterSchoolPage() {
                             />
 
                             <InputField
-                                label="Administrator Work Email *"
+                                label="Administrator Login Email *"
                                 value={formData.adminEmail}
                                 onChange={(e) => updateField('adminEmail', e.target.value)}
                                 placeholder="n.senanayake@maliyadeva.edu.lk"
+                                autoComplete="off"
                                 error={errors.adminEmail}
                             />
+
+                            <div className="md:col-span-2">
+                                <PasswordField
+                                    id="school-portal-password"
+                                    label="School Portal Password *"
+                                    value={formData.adminPassword}
+                                    onChange={(val) => updateField('adminPassword', val)}
+                                    placeholder="Minimum 8 characters (or click Suggest Strong Password)"
+                                    error={errors.adminPassword}
+                                    helperText="Activated immediately on school creation. Can be changed anytime from the School Profile."
+                                />
+                            </div>
                         </div>
                     </div>
                 )}
@@ -396,7 +481,7 @@ export default function RegisterSchoolPage() {
                                     <span className="font-medium text-[#1f1f1f]">{formData.principalName}</span>
                                 </div>
                                 <div>
-                                    <span className="text-[#444746] block">Portal Invitee</span>
+                                    <span className="text-[#444746] block">School Portal Admin</span>
                                     <span className="font-medium text-[#1f1f1f]">
                                         {formData.adminName} ({formData.adminEmail})
                                     </span>
@@ -449,9 +534,10 @@ export default function RegisterSchoolPage() {
                         <button
                             type="button"
                             onClick={handleSubmit}
-                            className="px-6 py-2.5 bg-[#0b57d0] text-white text-sm font-medium rounded-full hover:bg-[#0842a0] transition-colors shadow-none"
+                            disabled={isSubmitting}
+                            className="px-6 py-2.5 bg-[#0b57d0] text-white text-sm font-medium rounded-full hover:bg-[#0842a0] disabled:opacity-60 transition-colors shadow-none"
                         >
-                            Confirm & Register School
+                            {isSubmitting ? 'Provisioning...' : 'Confirm & Register School'}
                         </button>
                     )}
                 </div>

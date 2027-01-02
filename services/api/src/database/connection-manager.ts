@@ -27,10 +27,14 @@ export class DatabaseRoutingManager {
   public getPool(): Pool {
     if (!this.pool) {
       const useSsl = env.DB_SSL || env.CONTROL_DB_SSL;
+      const minPool = env.NODE_ENV === 'test' ? 0 : Math.min(2, env.DB_POOL_MAX);
       const config: PoolConfig = env.DATABASE_URL
         ? {
             connectionString: env.DATABASE_URL,
             ssl: useSsl ? { rejectUnauthorized: false } : false,
+            keepAlive: true,
+            keepAliveInitialDelayMillis: 10000,
+            min: minPool,
             max: env.DB_POOL_MAX,
             idleTimeoutMillis: env.DB_IDLE_TIMEOUT_MS,
             connectionTimeoutMillis: env.DB_CONNECTION_TIMEOUT_MS,
@@ -42,6 +46,9 @@ export class DatabaseRoutingManager {
             user: env.CONTROL_DB_USER,
             password: env.CONTROL_DB_PASSWORD,
             ssl: useSsl ? { rejectUnauthorized: false } : false,
+            keepAlive: true,
+            keepAliveInitialDelayMillis: 10000,
+            min: minPool,
             max: env.DB_POOL_MAX || env.CONTROL_DB_POOL_MAX,
             idleTimeoutMillis: env.DB_IDLE_TIMEOUT_MS,
             connectionTimeoutMillis: env.DB_CONNECTION_TIMEOUT_MS,
@@ -88,8 +95,7 @@ export class DatabaseRoutingManager {
 
     const client = await this.getPool().connect();
     try {
-      await client.query('BEGIN');
-      await client.query(`SET LOCAL search_path TO "${schemaName}", public`);
+      await client.query(`BEGIN; SET LOCAL search_path TO "${schemaName}", public`);
       const result = await fn(client);
       await client.query('COMMIT');
       return result;
@@ -121,6 +127,21 @@ export class DatabaseRoutingManager {
   ): Promise<T> {
     const schemaName = this.getSchoolSchemaName(schoolId);
     return this.withSchema(schemaName, fn);
+  }
+
+  /**
+   * Pre-warms TLS/TCP database connections on server startup so the first user request is fast.
+   */
+  public async warmup(): Promise<void> {
+    try {
+      const start = Date.now();
+      await this.getPool().query('SELECT 1');
+      logger.info('Database connection pool warmed up', { latencyMs: Date.now() - start });
+    } catch (err) {
+      logger.warn('Database warmup skipped or failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 
   /**

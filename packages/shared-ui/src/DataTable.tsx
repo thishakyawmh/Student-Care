@@ -129,17 +129,24 @@ export function DataTable<T>({
 
       {pagination && (
         <div className="px-4 py-3 border-t border-[#e2e7ee] bg-[#f8fafd] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#444746]">
-          <div>
-            Showing{' '}
-            <span className="font-medium text-[#1f1f1f]">
-              {(pagination.currentPage - 1) * pagination.itemsPerPage + 1}
-            </span>{' '}
-            to{' '}
-            <span className="font-medium text-[#1f1f1f]">
-              {Math.min(pagination.currentPage * pagination.itemsPerPage, pagination.totalItems)}
-            </span>{' '}
-            of <span className="font-medium text-[#1f1f1f]">{pagination.totalItems}</span> entries
-          </div>
+          {pagination.totalItems === 0 ? (
+            <div>
+              Showing <span className="font-medium text-[#1f1f1f]">0</span> of{' '}
+              <span className="font-medium text-[#1f1f1f]">0</span> entries
+            </div>
+          ) : (
+            <div>
+              Showing{' '}
+              <span className="font-medium text-[#1f1f1f]">
+                {(pagination.currentPage - 1) * pagination.itemsPerPage + 1}
+              </span>{' '}
+              to{' '}
+              <span className="font-medium text-[#1f1f1f]">
+                {Math.min(pagination.currentPage * pagination.itemsPerPage, pagination.totalItems)}
+              </span>{' '}
+              of <span className="font-medium text-[#1f1f1f]">{pagination.totalItems}</span> entries
+            </div>
+          )}
 
           <div className="flex items-center gap-1.5">
             <button

@@ -12,7 +12,7 @@ export interface ControlSeedSummary {
 }
 
 const DEFAULT_DEV_ADMIN_EMAIL = 'admin@studentcare.lk';
-const DEFAULT_DEV_ADMIN_NAME = 'Platform Super Administrator';
+const DEFAULT_DEV_ADMIN_NAME = 'Super Administrator';
 const DEFAULT_DEV_ADMIN_PASSWORD = 'Admin@StudentCare2026!';
 
 function resolveServerMetadata(): {

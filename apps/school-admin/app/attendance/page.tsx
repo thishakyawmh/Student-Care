@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { mockStudents } from '@/lib/mock-data/school-data';
+import { apiRequest, getSchoolToken } from '@/lib/api-client';
 
 export interface FingerprintScanRecord {
     id: string;
@@ -157,6 +158,42 @@ export default function DailyAttendancePage() {
     const [errorCount, setErrorCount] = useState(2);
     const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+    useEffect(() => {
+        if (!getSchoolToken()) return;
+        apiRequest<Array<{ id: string; studentId: string; rollNo?: number | string; admissionNo: string; studentName: string; gradeName?: string; section?: string; status?: 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED'; firstInAt?: string | null; lastOutAt?: string | null; attendanceDate?: string; deviceName?: string }>>(
+            `/api/v1/attendance/daily?date=${encodeURIComponent(selectedDate)}`
+        )
+            .then((rows) => {
+                if (Array.isArray(rows) && rows.length > 0) {
+                    setRecords(
+                        rows.map((r, idx) => ({
+                            id: r.id,
+                            studentId: r.studentId,
+                            rollNo: Number(r.rollNo) || idx + 1,
+                            admissionNo: r.admissionNo,
+                            name: r.studentName,
+                            grade: r.gradeName || 'Grade',
+                            section: r.section || '-',
+                            status: r.status || 'PRESENT',
+                            arrivalTime: r.firstInAt
+                                ? new Date(r.firstInAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+                                : 'No Scan',
+                            arrivalNotified: Boolean(r.firstInAt),
+                            departureTime: r.lastOutAt
+                                ? new Date(r.lastOutAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+                                : null,
+                            departureNotified: Boolean(r.lastOutAt),
+                            date: r.attendanceDate?.slice(0, 10) || selectedDate,
+                            terminal: r.deviceName || 'Gate Reader',
+                        }))
+                    );
+                }
+            })
+            .catch(() => {
+                // Keep offline demo fallback
+            });
+    }, [selectedDate]);
+
     // Filter records by selected date and search text
     const dateRecords = records.filter((r) => r.date === selectedDate);
     const filteredRecords = dateRecords.filter((stu) => {
@@ -179,8 +216,25 @@ export default function DailyAttendancePage() {
         setNotifyParentOnAdjustment(true);
     };
 
-    const handleSaveAdjustment = () => {
+    const handleSaveAdjustment = async () => {
         if (!selectedRecordForAdjustment) return;
+
+        if (getSchoolToken()) {
+            try {
+                await apiRequest(
+                    `/api/v1/attendance/${encodeURIComponent(selectedRecordForAdjustment.id)}/correct`,
+                    {
+                        method: 'PATCH',
+                        body: JSON.stringify({
+                            status: adjustedStatus,
+                            reason: adjustmentReason.trim() || 'Manual administrative correction',
+                        }),
+                    }
+                );
+            } catch {
+                // Fall back to local state if editing mock record
+            }
+        }
 
         const newDepTime = adjustedDepartureTime.trim() ? adjustedDepartureTime.trim() : null;
 

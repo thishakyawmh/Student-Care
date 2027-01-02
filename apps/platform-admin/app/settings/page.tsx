@@ -1,17 +1,49 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { InputField, Button } from '@student-care/shared-ui';
+import {
+    getPlatformToken,
+    getStoredPlatformUser,
+    platformApiRequest,
+} from '@/lib/api-client';
 
 export default function PlatformSettingsPage() {
     const [activeTab, setActiveTab] = useState<'profile' | 'security' | 'gateway' | 'audit'>('profile');
     const [toastMessage, setToastMessage] = useState<string | null>(null);
 
     // Profile state
-    const [name, setName] = useState('Kasun Perera');
-    const [email, setEmail] = useState('k.perera@studentcare.lk');
-    const [phone, setPhone] = useState('+94 71 889 1234');
-    const [designation, setDesignation] = useState('Senior Platform Operations Lead');
+    const [name, setName] = useState('');
+    const [email, setEmail] = useState('');
+    const [phone, setPhone] = useState('');
+    const [designation, setDesignation] = useState('');
+    const [auditEntries, setAuditEntries] = useState<Array<{ id: string; actor: string; action: string; timestamp: string }>>([]);
+
+    useEffect(() => {
+        const stored = getStoredPlatformUser();
+        if (stored) {
+            setName(stored.fullName);
+            setEmail(stored.email);
+            setDesignation(stored.role.replace(/_/g, ' '));
+        }
+        if (!getPlatformToken()) return;
+        platformApiRequest<Array<{ id: string; action: string; actorId?: string; createdAt: string }>>('/api/v1/platform/audit-logs?limit=10')
+            .then((logs) => {
+                if (Array.isArray(logs)) {
+                    setAuditEntries(
+                        logs.map((l) => ({
+                            id: l.id,
+                            actor: l.actorId || 'System',
+                            action: l.action.replace(/_/g, ' '),
+                            timestamp: new Date(l.createdAt).toLocaleString('en-GB'),
+                        }))
+                    );
+                }
+            })
+            .catch(() => {
+                // Keep offline fallback entries
+            });
+    }, []);
 
     // Security state
     const [currentPassword, setCurrentPassword] = useState('');
@@ -52,7 +84,23 @@ export default function PlatformSettingsPage() {
         setTimeout(() => setToastMessage(null), 3000);
     };
 
-    const handleGatewaySave = () => {
+    const handleGatewaySave = async () => {
+        if (getPlatformToken()) {
+            try {
+                await Promise.all([
+                    platformApiRequest('/api/v1/platform/settings/push_gateway', {
+                        method: 'PUT',
+                        body: JSON.stringify({ value: { provider: pushGateway } }),
+                    }),
+                    platformApiRequest('/api/v1/platform/settings/maintenance_mode', {
+                        method: 'PUT',
+                        body: JSON.stringify({ value: { enabled: maintenanceMode, autoVerifyGovNIC } }),
+                    }),
+                ]);
+            } catch {
+                // Ignore if offline or endpoint rejects
+            }
+        }
         setToastMessage('System configurations and Push Notification Service saved.');
         setTimeout(() => setToastMessage(null), 3000);
     };
@@ -89,8 +137,8 @@ export default function PlatformSettingsPage() {
                         key={tab.key}
                         onClick={() => setActiveTab(tab.key)}
                         className={`pb-3 text-sm font-medium transition-colors border-b-2 -mb-[2px] ${activeTab === tab.key
-                                ? 'border-[#0b57d0] text-[#0b57d0]'
-                                : 'border-transparent text-[#444746] hover:text-[#1f1f1f]'
+                            ? 'border-[#0b57d0] text-[#0b57d0]'
+                            : 'border-transparent text-[#444746] hover:text-[#1f1f1f]'
                             }`}
                     >
                         {tab.label}
@@ -262,30 +310,43 @@ export default function PlatformSettingsPage() {
                     </div>
 
                     <div className="divide-y divide-[#eff3f8] text-xs">
-                        <div className="py-2.5 flex items-center justify-between">
-                            <div>
-                                <span className="font-medium text-[#1f1f1f]">Kasun Perera</span> updated school profile for Ananda College.
-                            </div>
-                            <span className="text-[#444746] font-mono">2026-02-11 14:22:08</span>
-                        </div>
-                        <div className="py-2.5 flex items-center justify-between">
-                            <div>
-                                <span className="font-medium text-[#1f1f1f]">Dr. Priyantha Jayasuriya</span> approved registration for Maliyadeva College.
-                            </div>
-                            <span className="text-[#444746] font-mono">2026-02-10 11:05:40</span>
-                        </div>
-                        <div className="py-2.5 flex items-center justify-between">
-                            <div>
-                                <span className="font-medium text-[#1f1f1f]">Dilini Wickramasinghe</span> exported national attendance metrics.
-                            </div>
-                            <span className="text-[#444746] font-mono">2026-02-09 16:48:12</span>
-                        </div>
-                        <div className="py-2.5 flex items-center justify-between">
-                            <div>
-                                <span className="font-medium text-[#1f1f1f]">Push Notification Service</span> dispatched 4,210 morning attendance push alerts to connected parent accounts.
-                            </div>
-                            <span className="text-[#444746] font-mono">2026-02-09 08:30:00</span>
-                        </div>
+                        {auditEntries.length > 0 ? (
+                            auditEntries.map((entry) => (
+                                <div key={entry.id} className="py-2.5 flex items-center justify-between">
+                                    <div>
+                                        <span className="font-medium text-[#1f1f1f]">{entry.actor}</span> — {entry.action}
+                                    </div>
+                                    <span className="text-[#444746] font-mono">{entry.timestamp}</span>
+                                </div>
+                            ))
+                        ) : (
+                            <>
+                                <div className="py-2.5 flex items-center justify-between">
+                                    <div>
+                                        <span className="font-medium text-[#1f1f1f]">Kasun Perera</span> updated school profile for Ananda College.
+                                    </div>
+                                    <span className="text-[#444746] font-mono">2026-02-11 14:22:08</span>
+                                </div>
+                                <div className="py-2.5 flex items-center justify-between">
+                                    <div>
+                                        <span className="font-medium text-[#1f1f1f]">Dr. Priyantha Jayasuriya</span> approved registration for Maliyadeva College.
+                                    </div>
+                                    <span className="text-[#444746] font-mono">2026-02-10 11:05:40</span>
+                                </div>
+                                <div className="py-2.5 flex items-center justify-between">
+                                    <div>
+                                        <span className="font-medium text-[#1f1f1f]">Dilini Wickramasinghe</span> exported national attendance metrics.
+                                    </div>
+                                    <span className="text-[#444746] font-mono">2026-02-09 16:48:12</span>
+                                </div>
+                                <div className="py-2.5 flex items-center justify-between">
+                                    <div>
+                                        <span className="font-medium text-[#1f1f1f]">Push Notification Service</span> dispatched 4,210 morning attendance push alerts to connected parent accounts.
+                                    </div>
+                                    <span className="text-[#444746] font-mono">2026-02-09 08:30:00</span>
+                                </div>
+                            </>
+                        )}
                     </div>
                 </div>
             )}

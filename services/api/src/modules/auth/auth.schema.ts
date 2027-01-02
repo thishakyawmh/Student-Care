@@ -25,15 +25,43 @@ export const schoolLoginSchema = z
     path: ['schoolId'],
   });
 
-export const parentRegisterSchema = z.object({
-  fullName: z.string().trim().min(2, 'Full name must be at least 2 characters.').max(255),
+export const parentRegisterSchema = z
+  .object({
+    firstName: z.string().trim().min(1).max(120).optional(),
+    lastName: z.string().trim().min(1).max(120).optional(),
+    fullName: z.string().trim().min(2).max(255).optional(),
+    email: z.string().trim().toLowerCase().email('Valid email address is required.'),
+    phoneNumber: z
+      .string()
+      .trim()
+      .regex(E164_OR_LOCAL_PHONE_REGEX, 'Invalid phone number format.')
+      .optional(),
+    password: z
+      .string()
+      .min(8, 'Password must be at least 8 characters long.')
+      .max(128, 'Password must not exceed 128 characters.'),
+  })
+  .refine(
+    (data) => Boolean(data.fullName || (data.firstName && data.lastName)),
+    {
+      message: 'First name and last name (or full name) are required.',
+      path: ['firstName'],
+    }
+  );
+
+export const parentVerifyEmailSchema = z.object({
   email: z.string().trim().toLowerCase().email('Valid email address is required.'),
-  phoneNumber: z
-    .string()
-    .trim()
-    .regex(E164_OR_LOCAL_PHONE_REGEX, 'Invalid phone number format.')
-    .optional(),
-  password: z
+  code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit verification code.'),
+});
+
+export const parentEmailOnlySchema = z.object({
+  email: z.string().trim().toLowerCase().email('Valid email address is required.'),
+});
+
+export const parentResetPasswordSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Valid email address is required.'),
+  code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit verification code.'),
+  newPassword: z
     .string()
     .min(8, 'Password must be at least 8 characters long.')
     .max(128, 'Password must not exceed 128 characters.'),
@@ -69,6 +97,9 @@ export const activateAccountSchema = z.object({
 export type PlatformLoginInput = z.infer<typeof platformLoginSchema>;
 export type SchoolLoginInput = z.infer<typeof schoolLoginSchema>;
 export type ParentRegisterInput = z.infer<typeof parentRegisterSchema>;
+export type ParentVerifyEmailInput = z.infer<typeof parentVerifyEmailSchema>;
+export type ParentEmailOnlyInput = z.infer<typeof parentEmailOnlySchema>;
+export type ParentResetPasswordInput = z.infer<typeof parentResetPasswordSchema>;
 export type ParentLoginInput = z.infer<typeof parentLoginSchema>;
 export type RefreshTokenInput = z.infer<typeof refreshTokenSchema>;
 export type LogoutInput = z.infer<typeof logoutSchema>;
