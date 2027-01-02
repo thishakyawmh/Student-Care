@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { InputField } from '@student-care/shared-ui';
+import { BackButton } from '@/components/BackButton';
 import {
   loginPlatformAdmin,
   loginSchoolPortalFromUnified,
@@ -113,8 +114,8 @@ export function UnifiedLoginScreen({ portal = null }: UnifiedLoginScreenProps) {
           </>
         ) : (
           <div className="w-full h-full bg-gradient-to-br from-[#0b57d0] via-[#174ea6] to-[#041e49] flex flex-col items-center justify-center p-12 text-center text-white space-y-4">
-            <div className="w-16 h-16 rounded-3xl bg-white/15 border border-white/25 flex items-center justify-center text-2xl font-bold">
-              SC
+            <div className="w-16 h-16 rounded-3xl bg-white flex items-center justify-center p-2 shadow-sm">
+              <img src="/logo.png" alt="Student Care" className="w-full h-full object-contain" />
             </div>
             <h2 className="text-2xl font-semibold tracking-tight">Student Care</h2>
             <p className="text-sm text-white/80 max-w-sm">
@@ -129,8 +130,8 @@ export function UnifiedLoginScreen({ portal = null }: UnifiedLoginScreenProps) {
       <div className="flex-1 h-screen overflow-hidden flex flex-col justify-center items-center px-8 sm:px-14 bg-white">
         <div className="w-full max-w-md space-y-7">
           <div className="space-y-2.5">
-            <div className="w-14 h-14 rounded-2xl bg-[#0b57d0] flex items-center justify-center text-white font-bold text-xl shadow-sm">
-              SC
+            <div className="w-14 h-14 rounded-2xl bg-white border border-[#e2e7ee] flex items-center justify-center p-1.5 shadow-sm">
+              <img src="/logo.png" alt="Student Care" className="w-full h-full object-contain" />
             </div>
             <h1 className="text-3xl font-semibold text-[#1f1f1f] tracking-tight pt-1">
               {portal === 'admin'
@@ -200,25 +201,7 @@ export function UnifiedLoginScreen({ portal = null }: UnifiedLoginScreenProps) {
             </div>
           ) : (
             <div className="space-y-5">
-              <Link
-                href="/login"
-                className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#f0f4f9] hover:bg-[#d3e3fd] border border-[#e2e7ee] hover:border-[#c2d7fa] text-xs font-medium text-[#444746] hover:text-[#0b57d0] transition-all group w-fit"
-              >
-                <svg
-                  className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-0.5"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2.2}
-                    d="M10 19l-7-7m0 0l7-7m-7 7h18"
-                  />
-                </svg>
-                <span>Back to portal selection</span>
-              </Link>
+              <BackButton href="/login" label="Back to portal selection" variant="tonal" />
 
               {error && (
                 <div className="p-3 bg-[#fce8e6] text-[#c5221f] text-sm font-medium rounded-2xl">

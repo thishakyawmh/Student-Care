@@ -15,6 +15,18 @@ interface PlatformAdminShellProps {
   children: React.ReactNode;
 }
 
+function isPlatformShellExcluded(pathname: string | null): boolean {
+  if (!pathname) return false;
+  return (
+    pathname === '/activate' ||
+    pathname.startsWith('/activate/') ||
+    pathname === '/login' ||
+    pathname.startsWith('/login/') ||
+    pathname === '/school' ||
+    pathname.startsWith('/school/')
+  );
+}
+
 export const PlatformAdminShell: React.FC<PlatformAdminShellProps> = ({ children }) => {
   const pathname = usePathname();
   const router = useRouter();
@@ -33,12 +45,7 @@ export const PlatformAdminShell: React.FC<PlatformAdminShellProps> = ({ children
     setAuthUser(getStoredPlatformUser());
     setIsLiveSession(Boolean(token));
 
-    const isPublicOrSchool =
-      pathname?.startsWith('/activate') ||
-      pathname?.startsWith('/login') ||
-      pathname?.startsWith('/school');
-
-    if (!isPublicOrSchool && !token) {
+    if (!isPlatformShellExcluded(pathname) && !token) {
       router.replace('/login');
     }
   }, [pathname, router]);
@@ -55,12 +62,8 @@ export const PlatformAdminShell: React.FC<PlatformAdminShellProps> = ({ children
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showNotifications, mobileOpen]);
 
-  // If on a public auth/activation page or the School Admin zone, do not render the Platform shell
-  if (
-    pathname?.startsWith('/activate') ||
-    pathname?.startsWith('/login') ||
-    pathname?.startsWith('/school')
-  ) {
+  // If on a public auth/activation page or the School Admin zone (/school, /school/*), skip the Platform shell
+  if (isPlatformShellExcluded(pathname)) {
     return <>{children}</>;
   }
 
@@ -158,8 +161,8 @@ export const PlatformAdminShell: React.FC<PlatformAdminShellProps> = ({ children
           {/* Brand header */}
           <div className="h-[72px] px-4 flex items-center justify-between flex-shrink-0">
             <Link href="/" className="flex items-center gap-3 overflow-hidden group">
-              <div className="w-10 h-10 rounded-2xl bg-[#0b57d0] flex items-center justify-center text-white font-semibold text-sm shadow-sm group-hover:bg-[#0842a0] transition-colors flex-shrink-0">
-                SC
+              <div className="w-10 h-10 rounded-2xl bg-white border border-[#e2e7ee] flex items-center justify-center p-1 shadow-sm group-hover:border-[#c2d7fa] transition-colors flex-shrink-0">
+                <img src="/logo.png" alt="Student Care" className="w-full h-full object-contain" />
               </div>
               {!isCollapsed && (
                 <div className="flex flex-col truncate">

@@ -1,8 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import Link from 'next/link';
-import { DistrictDistribution, ProvinceDistribution } from '@student-care/shared-types';
+import { DistrictBreakdownItem, DistrictDistribution, ProvinceDistribution } from '@student-care/shared-types';
 
 export const realProvinceMapData: (ProvinceDistribution & {
     id: string;
@@ -544,12 +543,14 @@ export const realIslandsPaths: string[] = ["M 146.3 26.7 C 149.2 26.8 152.1 26.9
 
 export interface SriLankaMapDistributionProps {
     provinces?: ProvinceDistribution[];
+    districts?: DistrictBreakdownItem[];
     totalSchoolsCount?: number;
     totalStudentsCount?: number;
 }
 
 export function SriLankaMapDistribution({
     provinces = [],
+    districts = [],
     totalSchoolsCount,
     totalStudentsCount,
 }: SriLankaMapDistributionProps = {}) {
@@ -573,17 +574,28 @@ export function SriLankaMapDistribution({
     const selectedProvince =
         liveProvinceList.find((p) => p.id === selectedProvinceId) || liveProvinceList[5];
 
+    const getDistrictLiveStats = (districtName: string) => {
+        const match = districts.find(
+            (d) => d.district.toLowerCase() === districtName.toLowerCase()
+        );
+        return {
+            schoolCount: match?.schoolCount ?? 0,
+            studentCount: match?.studentCount ?? 0,
+        };
+    };
+
     const selectedDistrictBase =
         realDistrictMapData.find((d) => d.district === selectedDistrictName) || realDistrictMapData[0];
 
+    const selectedDistrictLive = getDistrictLiveStats(selectedDistrictBase.district);
     const parentLiveProvince = liveProvinceList.find(
         (p) => p.province === selectedDistrictBase.province
     );
 
     const selectedDistrict = {
         ...selectedDistrictBase,
-        schoolCount: parentLiveProvince?.schoolCount ?? 0,
-        studentCount: parentLiveProvince?.studentCount ?? 0,
+        schoolCount: selectedDistrictLive.schoolCount || (parentLiveProvince?.schoolCount ?? 0),
+        studentCount: selectedDistrictLive.studentCount || (parentLiveProvince?.studentCount ?? 0),
     };
 
     const totalSchools =
@@ -591,13 +603,13 @@ export function SriLankaMapDistribution({
     const totalStudents =
         totalStudentsCount ?? liveProvinceList.reduce((acc, p) => acc + p.studentCount, 0);
 
-    // Density color based on school count - Google Blue palette
+    // Density color based on school count - Student Care Google Blue palette
     const getProvinceColor = (count: number, isSelected: boolean, isHovered: boolean) => {
-        if (isSelected) return '#1a73e8'; // Google Blue
+        if (isSelected) return '#0b57d0';
         if (isHovered) return '#174ea6';
         if (count >= 10) return '#4285f4';
-        if (count >= 6) return '#8ab4f8';
-        if (count >= 4) return '#aecbfa';
+        if (count >= 5) return '#8ab4f8';
+        if (count >= 1) return '#c2d7fa';
         return '#e8f0fe';
     };
 
@@ -608,63 +620,88 @@ export function SriLankaMapDistribution({
         return 10;
     };
 
+    const provinceDistrictRows = selectedProvince.districts.map((distName) => {
+        const live = getDistrictLiveStats(distName);
+        return {
+            district: distName,
+            schoolCount: live.schoolCount,
+            studentCount: live.studentCount,
+        };
+    });
+
+    const handleSelectProvince = (provId: string) => {
+        setSelectedProvinceId(provId);
+        const provObj = liveProvinceList.find((p) => p.id === provId);
+        if (provObj && !provObj.districts.includes(selectedDistrictName)) {
+            setSelectedDistrictName(provObj.districts[0] ?? 'Colombo');
+        }
+    };
+
+    const activeSharePct =
+        viewMode === 'province'
+            ? selectedProvince.percentage
+            : totalStudents > 0
+                ? Number(((selectedDistrict.studentCount / totalStudents) * 100).toFixed(1))
+                : 0;
+
     return (
         <div className="bg-white rounded-3xl border border-[#e2e7ee] shadow-[0_1px_2px_0_rgba(60,64,67,0.06)] overflow-hidden">
             {/* Header bar */}
-            <div className="p-6 border-b border-[#e2e7ee] flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white">
+            <div className="px-6 py-5 border-b border-[#e2e7ee] flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white">
                 <div>
-                    <div className="flex items-center gap-2 mb-1">
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#d3e3fd] text-[#041e49] text-xs font-medium tracking-wide">
-                            <svg className="w-3.5 h-3.5 text-[#0b57d0]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
-                            </svg>
-                            Authentic Sri Lanka Geographic Map
-                        </span>
-                        <span className="text-xs text-[#5f6368] font-normal hidden sm:inline">• Real Administrative Borders</span>
-                    </div>
-                    <h2 className="text-lg md:text-xl font-normal text-[#202124]">
-                        National School & Student Geographic Distribution
+                    <h2 className="text-lg md:text-xl font-medium text-[#1f1f1f] tracking-tight">
+                        National School &amp; Student Geographic Distribution
                     </h2>
-                    <p className="text-xs text-[#5f6368]">
-                        Authentic geographic boundaries of Sri Lanka with interactive provincial and district-level distribution.
+                    <p className="text-xs text-[#444746] mt-0.5">
+                        Interactive provincial and district-level school footprint across Sri Lanka.
                     </p>
                 </div>
 
-                {/* View toggle button */}
-                <div className="inline-flex p-1 bg-[#f0f4f9] rounded-full border border-[#e2e7ee] self-start md:self-auto flex-shrink-0">
-                    <button
-                        onClick={() => setViewMode('province')}
-                        className={`px-4 py-1.5 text-xs font-medium rounded-full transition-all flex items-center gap-1.5 ${viewMode === 'province'
+                <div className="flex flex-wrap items-center gap-3 self-start lg:self-auto">
+                    <span className="px-3 py-1.5 rounded-full bg-[#f0f4f9] border border-[#e2e7ee] text-[11px] font-medium text-[#444746]">
+                        {totalSchools} Schools • {totalStudents.toLocaleString()} Students
+                    </span>
+
+                    {/* View toggle button */}
+                    <div className="inline-flex p-1 bg-[#f0f4f9] rounded-full border border-[#e2e7ee] flex-shrink-0">
+                        <button
+                            type="button"
+                            onClick={() => setViewMode('province')}
+                            className={`px-4 py-1.5 text-xs font-medium rounded-full transition-all flex items-center gap-1.5 ${viewMode === 'province'
                                 ? 'bg-white text-[#0b57d0] shadow-sm'
                                 : 'text-[#444746] hover:text-[#1f1f1f]'
-                            }`}
-                    >
-                        <span>Province-wise (9)</span>
-                    </button>
-                    <button
-                        onClick={() => setViewMode('district')}
-                        className={`px-4 py-1.5 text-xs font-medium rounded-full transition-all flex items-center gap-1.5 ${viewMode === 'district'
+                                }`}
+                        >
+                            <span>Province-wise (9)</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setViewMode('district')}
+                            className={`px-4 py-1.5 text-xs font-medium rounded-full transition-all flex items-center gap-1.5 ${viewMode === 'district'
                                 ? 'bg-white text-[#0b57d0] shadow-sm'
                                 : 'text-[#444746] hover:text-[#1f1f1f]'
-                            }`}
-                    >
-                        <span>District-wise (25)</span>
-                    </button>
+                                }`}
+                        >
+                            <span>District-wise (25)</span>
+                        </button>
+                    </div>
                 </div>
             </div>
 
             {/* Main Map + Details Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-0 divide-y lg:divide-y-0 lg:divide-x divide-[#dadce0]">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-0 divide-y lg:divide-y-0 lg:divide-x divide-[#e2e7ee]">
                 {/* Left Column: Authentic SVG Map */}
-                <div className="lg:col-span-7 p-6 flex flex-col items-center justify-center bg-[#f8f9fa] relative select-none">
+                <div className="lg:col-span-7 p-6 flex flex-col items-center justify-between bg-[#f8fafd] relative select-none">
                     {/* Instructions badge */}
-                    <div className="absolute top-4 left-6 z-10 flex items-center gap-2 text-[11px] text-[#5f6368] bg-white px-3 py-1 rounded-full border border-[#dadce0] shadow-sm">
-                        <span className="w-2 h-2 rounded-full bg-[#1a73e8] animate-pulse" />
-                        <span>Click any {viewMode === 'province' ? 'province' : 'district'} to inspect statistics</span>
+                    <div className="w-full flex items-center justify-between mb-2">
+                        <div className="inline-flex items-center gap-2 text-[11px] text-[#444746] bg-white px-3.5 py-1.5 rounded-full border border-[#e2e7ee] shadow-[0_1px_2px_rgba(60,64,67,0.06)]">
+                            <span className="w-2 h-2 rounded-full bg-[#0b57d0] animate-pulse" />
+                            <span>Click any {viewMode === 'province' ? 'province' : 'district'} to inspect statistics</span>
+                        </div>
                     </div>
 
                     {/* SVG Map Container */}
-                    <div className="w-full max-w-[470px] h-[550px] flex items-center justify-center relative my-2">
+                    <div className="w-full max-w-[460px] h-[520px] flex items-center justify-center relative my-1">
                         <svg
                             viewBox="60 0 560 880"
                             className="w-full h-full drop-shadow-sm transition-all"
@@ -672,15 +709,15 @@ export function SriLankaMapDistribution({
                         >
                             <defs>
                                 <filter id="sl-shadow" x="-5%" y="-5%" width="115%" height="115%">
-                                    <feDropShadow dx="0" dy="2" stdDeviation="4" floodColor="#1a73e8" floodOpacity="0.12" />
+                                    <feDropShadow dx="0" dy="2" stdDeviation="4" floodColor="#0b57d0" floodOpacity="0.12" />
                                 </filter>
                             </defs>
 
                             {/* Geographic Coastline Shadow / Base */}
                             <path
                                 d={realCoastlinePath}
-                                fill="#f1f3f4"
-                                stroke="#dadce0"
+                                fill="#f0f4f9"
+                                stroke="#e2e7ee"
                                 strokeWidth="2"
                                 filter="url(#sl-shadow)"
                             />
@@ -709,8 +746,8 @@ export function SriLankaMapDistribution({
                                             <path
                                                 d={prov.path}
                                                 fill={fillColor}
-                                                stroke={isSelected ? '#174ea6' : '#ffffff'}
-                                                strokeWidth={isSelected ? 3 : 1.5}
+                                                stroke={isSelected ? '#041e49' : '#ffffff'}
+                                                strokeWidth={isSelected ? 2.8 : 1.5}
                                                 strokeLinejoin="round"
                                                 opacity={
                                                     viewMode === 'province'
@@ -719,13 +756,7 @@ export function SriLankaMapDistribution({
                                                             ? 0.95
                                                             : 0.35
                                                 }
-                                                onClick={() => {
-                                                    setSelectedProvinceId(prov.id);
-                                                    if (viewMode === 'district') {
-                                                        const firstDistrict = realDistrictMapData.find((d) => d.province === prov.province);
-                                                        if (firstDistrict) setSelectedDistrictName(firstDistrict.district);
-                                                    }
-                                                }}
+                                                onClick={() => handleSelectProvince(prov.id)}
                                                 onMouseEnter={() => setHoveredEntity(prov.id)}
                                                 onMouseLeave={() => setHoveredEntity(null)}
                                                 className="transition-colors duration-150"
@@ -739,29 +770,29 @@ export function SriLankaMapDistribution({
                                                 >
                                                     <circle
                                                         r="15"
-                                                        fill={isSelected ? '#ffffff' : '#174ea6'}
-                                                        opacity={0.95}
-                                                        stroke={isSelected ? '#1a73e8' : '#ffffff'}
+                                                        fill={isSelected ? '#ffffff' : '#041e49'}
+                                                        opacity={0.96}
+                                                        stroke={isSelected ? '#0b57d0' : '#ffffff'}
                                                         strokeWidth="2"
                                                         className="shadow-sm"
                                                     />
                                                     <text
                                                         y="4.5"
                                                         textAnchor="middle"
-                                                        fill={isSelected ? '#1a73e8' : '#ffffff'}
+                                                        fill={isSelected ? '#0b57d0' : '#ffffff'}
                                                         fontSize="11"
-                                                        fontWeight="500"
-                                                        fontFamily="'Google Sans', 'Google Sans Text', var(--font-sans), 'Plus Jakarta Sans', Roboto, sans-serif"
+                                                        fontWeight="600"
+                                                        fontFamily="var(--font-sans), 'Plus Jakarta Sans', Roboto, sans-serif"
                                                     >
                                                         {prov.schoolCount}
                                                     </text>
                                                     <text
-                                                        y="28"
+                                                        y="29"
                                                         textAnchor="middle"
-                                                        fill={isSelected ? '#174ea6' : '#202124'}
+                                                        fill={isSelected ? '#041e49' : '#1f1f1f'}
                                                         fontSize="12"
-                                                        fontWeight="500"
-                                                        fontFamily="'Google Sans', 'Google Sans Text', var(--font-sans), 'Plus Jakarta Sans', Roboto, sans-serif"
+                                                        fontWeight={isSelected ? '600' : '500'}
+                                                        fontFamily="var(--font-sans), 'Plus Jakarta Sans', Roboto, sans-serif"
                                                         className="drop-shadow-sm"
                                                     >
                                                         {prov.province}
@@ -779,7 +810,8 @@ export function SriLankaMapDistribution({
                                     {realDistrictMapData.map((dist) => {
                                         const isSelected = selectedDistrictName === dist.district;
                                         const isHovered = hoveredEntity === dist.district;
-                                        const radius = getDistrictRadius(dist.schoolCount);
+                                        const displayCount = getDistrictLiveStats(dist.district).schoolCount;
+                                        const radius = getDistrictRadius(displayCount);
 
                                         return (
                                             <g
@@ -794,46 +826,42 @@ export function SriLankaMapDistribution({
                                                 onMouseLeave={() => setHoveredEntity(null)}
                                                 className="cursor-pointer group"
                                             >
-                                                {/* Outer pulse circle for selected */}
                                                 {isSelected && (
                                                     <circle
                                                         r={radius + 8}
-                                                        fill="#1a73e8"
-                                                        opacity="0.25"
+                                                        fill="#0b57d0"
+                                                        opacity="0.22"
                                                         className="animate-ping"
                                                     />
                                                 )}
 
-                                                {/* District marker circle */}
                                                 <circle
                                                     r={radius}
-                                                    fill={isSelected ? '#1a73e8' : isHovered ? '#4285f4' : '#174ea6'}
+                                                    fill={isSelected ? '#0b57d0' : isHovered ? '#4285f4' : '#041e49'}
                                                     stroke="#ffffff"
                                                     strokeWidth="2.5"
                                                     className="transition-transform group-hover:scale-110 shadow-sm"
                                                 />
 
-                                                {/* School count number */}
                                                 <text
                                                     y="4"
                                                     textAnchor="middle"
                                                     fill="#ffffff"
                                                     fontSize="10"
-                                                    fontWeight="500"
-                                                    fontFamily="'Google Sans', 'Google Sans Text', var(--font-sans), 'Plus Jakarta Sans', Roboto, sans-serif"
+                                                    fontWeight="600"
+                                                    fontFamily="var(--font-sans), 'Plus Jakarta Sans', Roboto, sans-serif"
                                                     className="pointer-events-none select-none"
                                                 >
-                                                    {dist.schoolCount}
+                                                    {displayCount}
                                                 </text>
 
-                                                {/* District name label */}
                                                 <text
                                                     y={radius + 14}
                                                     textAnchor="middle"
-                                                    fill={isSelected ? '#1a73e8' : '#202124'}
+                                                    fill={isSelected ? '#0b57d0' : '#1f1f1f'}
                                                     fontSize="11"
-                                                    fontWeight={isSelected ? 'bold' : '500'}
-                                                    fontFamily="'Google Sans', 'Google Sans Text', var(--font-sans), 'Plus Jakarta Sans', Roboto, sans-serif"
+                                                    fontWeight={isSelected ? '600' : '500'}
+                                                    fontFamily="var(--font-sans), 'Plus Jakarta Sans', Roboto, sans-serif"
                                                     className="pointer-events-none select-none drop-shadow-sm"
                                                 >
                                                     {dist.district}
@@ -847,122 +875,140 @@ export function SriLankaMapDistribution({
                     </div>
 
                     {/* Map density legend */}
-                    <div className="w-full flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#dadce0] text-[11px] text-[#5f6368]">
-                        <div className="flex items-center gap-1.5">
-                            <span className="font-medium text-[#202124]">School Density:</span>
-                        </div>
+                    <div className="w-full flex flex-wrap items-center justify-between gap-3 pt-3.5 border-t border-[#e2e7ee] text-[11px] text-[#444746]">
+                        <span className="font-medium text-[#1f1f1f]">School Density:</span>
                         <div className="flex items-center gap-4 flex-wrap">
                             <div className="flex items-center gap-1.5">
-                                <span className="w-3.5 h-3.5 rounded-sm bg-[#1a73e8] border border-[#174ea6]" />
+                                <span className="w-3 h-3 rounded bg-[#0b57d0] border border-[#041e49]" />
                                 <span>Selected</span>
                             </div>
                             <div className="flex items-center gap-1.5">
-                                <span className="w-3.5 h-3.5 rounded-sm bg-[#4285f4]" />
-                                <span>High (10+ schools)</span>
+                                <span className="w-3 h-3 rounded bg-[#4285f4]" />
+                                <span>10+</span>
                             </div>
                             <div className="flex items-center gap-1.5">
-                                <span className="w-3.5 h-3.5 rounded-sm bg-[#8ab4f8]" />
-                                <span>Medium (5-9)</span>
+                                <span className="w-3 h-3 rounded bg-[#8ab4f8]" />
+                                <span>5–9</span>
                             </div>
                             <div className="flex items-center gap-1.5">
-                                <span className="w-3.5 h-3.5 rounded-sm bg-[#e8f0fe] border border-[#dadce0]" />
-                                <span>Emerging (1-4)</span>
+                                <span className="w-3 h-3 rounded bg-[#c2d7fa]" />
+                                <span>1–4</span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                                <span className="w-3 h-3 rounded bg-[#e8f0fe] border border-[#c2d7fa]" />
+                                <span>0</span>
                             </div>
                         </div>
                     </div>
                 </div>
 
                 {/* Right Column: Selected Region Deep Dive */}
-                <div className="lg:col-span-5 p-6 flex flex-col justify-between bg-white space-y-6">
-                    <div>
-                        {/* Header of Detail Panel */}
-                        <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#dadce0]">
-                            <div>
-                                <span className="text-[10px] font-medium text-[#1a73e8] uppercase tracking-wider block mb-0.5">
-                                    {viewMode === 'province' ? 'Province Overview' : 'Administrative District Overview'}
+                <div className="lg:col-span-5 p-6 flex flex-col justify-between bg-white space-y-5">
+                    <div className="space-y-4">
+                        {/* Highlighted Region Banner */}
+                        <div className="p-4 rounded-2xl bg-[#f8fafd] border border-[#e2e7ee]">
+                            <div className="flex items-start justify-between gap-3">
+                                <div>
+                                    <span className="text-[10px] font-semibold text-[#0b57d0] uppercase tracking-wider block mb-0.5">
+                                        {viewMode === 'province' ? 'Province Overview' : 'Administrative District'}
+                                    </span>
+                                    <h3 className="text-xl font-medium text-[#1f1f1f] tracking-tight">
+                                        {viewMode === 'province'
+                                            ? `${selectedProvince.province} Province`
+                                            : `${selectedDistrict.district} District`}
+                                    </h3>
+                                </div>
+
+                                <span className="px-3 py-1 rounded-full bg-[#d3e3fd] text-[#041e49] text-xs font-medium flex-shrink-0">
+                                    {activeSharePct}% of National
                                 </span>
-                                <h3 className="text-xl font-normal text-[#202124]">
-                                    {viewMode === 'province'
-                                        ? `${selectedProvince.province} Province`
-                                        : `${selectedDistrict.district} District`}
-                                </h3>
-                                <p className="text-xs text-[#5f6368]">
-                                    {viewMode === 'province'
-                                        ? `Encompasses ${selectedProvince.districts.join(', ')}`
-                                        : `Located in the ${selectedDistrict.province} Province`}
-                                </p>
                             </div>
 
-                            <span className="px-3 py-1 rounded-full bg-[#e8f0fe] text-[#1a73e8] text-xs font-medium flex-shrink-0">
-                                    {viewMode === 'province'
-                                        ? `${selectedProvince.percentage}% of National`
-                                        : totalStudents > 0
-                                        ? `${((selectedDistrict.studentCount / totalStudents) * 100).toFixed(1)}% of National`
-                                        : '0% of National'}
-                            </span>
+                            {viewMode === 'province' ? (
+                                <div className="flex flex-wrap gap-1.5 mt-3">
+                                    {selectedProvince.districts.map((d) => (
+                                        <span
+                                            key={d}
+                                            className="px-2.5 py-0.5 rounded-full bg-white border border-[#e2e7ee] text-[11px] font-medium text-[#444746]"
+                                        >
+                                            {d}
+                                        </span>
+                                    ))}
+                                </div>
+                            ) : (
+                                <p className="text-xs text-[#444746] mt-2">
+                                    Part of <span className="font-medium text-[#1f1f1f]">{selectedDistrict.province} Province</span>
+                                </p>
+                            )}
                         </div>
 
                         {/* Quick Metrics Cards */}
-                        <div className="grid grid-cols-2 gap-3 my-4">
-                            <div className="p-4 bg-[#f8f9fa] rounded-2xl border border-[#dadce0]">
-                                <span className="text-[11px] font-medium text-[#5f6368] block">
+                        <div className="grid grid-cols-2 gap-3">
+                            <div className="p-4 bg-[#f8fafd] rounded-2xl border border-[#e2e7ee]">
+                                <span className="text-[11px] font-medium text-[#444746] block">
                                     Registered Schools
                                 </span>
-                                <div className="flex items-baseline gap-2 mt-1">
-                                    <span className="text-2xl font-normal text-[#202124]">
+                                <div className="flex items-baseline gap-1.5 mt-1">
+                                    <span className="text-2xl font-medium text-[#1f1f1f] tabular-nums">
                                         {viewMode === 'province'
                                             ? selectedProvince.schoolCount
                                             : selectedDistrict.schoolCount}
                                     </span>
-                                    <span className="text-xs text-[#5f6368]">
+                                    <span className="text-xs text-[#444746]">
                                         / {totalSchools} total
                                     </span>
                                 </div>
-                                <div className="w-full bg-[#f1f3f4] h-1.5 rounded-full mt-2.5 overflow-hidden">
+                                <div className="w-full bg-[#e2e7ee] h-1.5 rounded-full mt-2.5 overflow-hidden">
                                     <div
-                                        className="bg-[#1a73e8] h-full rounded-full"
+                                        className="bg-[#0b57d0] h-full rounded-full transition-all duration-300"
                                         style={{
-                                            width: `${
-                                                totalSchools > 0
-                                                    ? (
-                                                          ((viewMode === 'province'
-                                                              ? selectedProvince.schoolCount
-                                                              : selectedDistrict.schoolCount) /
-                                                              totalSchools) *
-                                                          100
-                                                      ).toFixed(0)
-                                                    : '0'
-                                            }%`,
+                                            width: `${totalSchools > 0
+                                                ? (
+                                                    ((viewMode === 'province'
+                                                        ? selectedProvince.schoolCount
+                                                        : selectedDistrict.schoolCount) /
+                                                        totalSchools) *
+                                                    100
+                                                ).toFixed(0)
+                                                : '0'
+                                                }%`,
                                         }}
                                     />
                                 </div>
                             </div>
 
-                            <div className="p-4 bg-[#f8f9fa] rounded-2xl border border-[#dadce0]">
-                                <span className="text-[11px] font-medium text-[#5f6368] block">
+                            <div className="p-4 bg-[#f8fafd] rounded-2xl border border-[#e2e7ee]">
+                                <span className="text-[11px] font-medium text-[#444746] block">
                                     Active Student Roll
                                 </span>
-                                <div className="flex items-baseline gap-2 mt-1">
-                                    <span className="text-2xl font-normal text-[#1a73e8]">
+                                <div className="flex items-baseline gap-1.5 mt-1">
+                                    <span className="text-2xl font-medium text-[#0b57d0] tabular-nums">
                                         {(viewMode === 'province'
                                             ? selectedProvince.studentCount
                                             : selectedDistrict.studentCount
                                         ).toLocaleString()}
                                     </span>
-                                    <span className="text-[10px] text-[#5f6368]">enrolled</span>
+                                    <span className="text-[11px] text-[#444746]">enrolled</span>
+                                </div>
+                                <div className="w-full bg-[#e2e7ee] h-1.5 rounded-full mt-2.5 overflow-hidden">
+                                    <div
+                                        className="bg-[#041e49] h-full rounded-full transition-all duration-300"
+                                        style={{ width: `${Math.min(100, activeSharePct)}%` }}
+                                    />
                                 </div>
                             </div>
                         </div>
 
-                        <div className="pt-2">
-                            <label className="text-xs font-medium text-[#5f6368] block mb-1.5">
-                                Quick Select {viewMode === 'province' ? 'Province' : 'District'}:
+                        {/* Quick Select */}
+                        <div>
+                            <label className="text-xs font-medium text-[#444746] block mb-1.5">
+                                Quick Select {viewMode === 'province' ? 'Province' : 'District'}
                             </label>
                             <select
                                 value={viewMode === 'province' ? selectedProvinceId : selectedDistrictName}
                                 onChange={(e) => {
                                     if (viewMode === 'province') {
-                                        setSelectedProvinceId(e.target.value);
+                                        handleSelectProvince(e.target.value);
                                     } else {
                                         setSelectedDistrictName(e.target.value);
                                         const parent = realDistrictMapData.find((d) => d.district === e.target.value);
@@ -972,7 +1018,7 @@ export function SriLankaMapDistribution({
                                         }
                                     }
                                 }}
-                                className="w-full text-xs font-medium px-3.5 py-2.5 bg-white border border-[#dadce0] rounded-xl text-[#202124] focus:outline-none focus:ring-2 focus:ring-[#1a73e8]/20 focus:border-[#1a73e8] transition-all"
+                                className="w-full text-xs font-medium px-3.5 py-2.5 bg-[#f8fafd] border border-[#e2e7ee] rounded-xl text-[#1f1f1f] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0b57d0]/20 focus:border-[#0b57d0] transition-all"
                             >
                                 {viewMode === 'province'
                                     ? liveProvinceList.map((p) => (
@@ -987,28 +1033,60 @@ export function SriLankaMapDistribution({
                                     ))}
                             </select>
                         </div>
-                    </div>
 
-                    {/* Action Footer */}
-                    <div className="pt-4 border-t border-[#dadce0] flex flex-col sm:flex-row items-center gap-3">
-                        <Link
-                            href={`/schools?search=${encodeURIComponent(
-                                viewMode === 'province' ? selectedProvince.province : selectedDistrict.district
-                            )}`}
-                            className="w-full sm:flex-1 py-2.5 px-5 bg-[#1a73e8] hover:bg-[#1557b0] text-white rounded-full text-xs font-medium flex items-center justify-center gap-2 transition-colors shadow-none"
-                        >
-                            <span>
-                                View {viewMode === 'province' ? selectedProvince.province : selectedDistrict.district} in Schools Directory
-                            </span>
-                            <span>→</span>
-                        </Link>
+                        {/* Districts of Selected Province */}
+                        <div className="pt-1">
+                            <div className="flex items-center justify-between mb-2">
+                                <span className="text-xs font-medium text-[#444746]">
+                                    Districts in {selectedProvince.province} Province
+                                </span>
+                                <span className="text-[11px] text-[#747775]">
+                                    {provinceDistrictRows.length} Districts
+                                </span>
+                            </div>
+                            <div className="space-y-1.5">
+                                {provinceDistrictRows.map((dist) => {
+                                    const active =
+                                        viewMode === 'district' && selectedDistrictName === dist.district;
+                                    const barWidth =
+                                        selectedProvince.schoolCount > 0 && dist.schoolCount > 0
+                                            ? Math.max(6, Math.round((dist.schoolCount / selectedProvince.schoolCount) * 100))
+                                            : 0;
 
-                        <Link
-                            href="/schools"
-                            className="w-full sm:w-auto py-2.5 px-5 bg-[#f1f3f4] hover:bg-[#e8f0fe] text-[#1a73e8] rounded-full text-xs font-medium flex items-center justify-center transition-colors"
-                        >
-                            All Schools
-                        </Link>
+                                    return (
+                                        <button
+                                            key={dist.district}
+                                            type="button"
+                                            onClick={() => {
+                                                setSelectedDistrictName(dist.district);
+                                                setViewMode('district');
+                                            }}
+                                            className={`w-full px-3.5 py-2.5 rounded-xl border text-left transition-all flex items-center justify-between gap-3 ${active
+                                                ? 'bg-[#d3e3fd]/50 border-[#c2d7fa]'
+                                                : 'bg-[#f8fafd] border-[#e2e7ee] hover:bg-[#f0f4f9]'
+                                                }`}
+                                        >
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex items-center justify-between text-xs mb-1">
+                                                    <span className={`font-medium truncate ${active ? 'text-[#041e49]' : 'text-[#1f1f1f]'}`}>
+                                                        {dist.district} District
+                                                    </span>
+                                                    <span className="text-[11px] text-[#444746] tabular-nums ml-2 flex-shrink-0">
+                                                        {dist.schoolCount} sch • {dist.studentCount.toLocaleString()} std
+                                                    </span>
+                                                </div>
+                                                <div className="w-full bg-[#e2e7ee] h-1 rounded-full overflow-hidden">
+                                                    <div
+                                                        className={`h-full rounded-full transition-all duration-300 ${active ? 'bg-[#0b57d0]' : 'bg-[#747775]/50'}`}
+                                                        style={{ width: `${barWidth}%` }}
+                                                    />
+                                                </div>
+                                            </div>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>

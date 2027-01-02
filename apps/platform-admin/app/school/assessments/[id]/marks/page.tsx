@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { BackButton } from '@/components/BackButton';
 import { useParams } from 'next/navigation';
 import { apiRequest } from '@/lib/school-api-client';
 import { ClassStream, StudentExamMark } from '@/lib/types/school-types';
@@ -85,13 +86,7 @@ export default function MarkEntryPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <Link
-            href="/school/assessments"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0b57d0] hover:underline mb-2"
-          >
-            <span>←</span>
-            <span>Back to Assessments</span>
-          </Link>
+          <BackButton href="/school/assessments" label="Back to Assessments" className="mb-2.5" />
           <h1 className="text-[24px] font-medium text-[#1f1f1f] tracking-tight">
             Mark Entry
           </h1>

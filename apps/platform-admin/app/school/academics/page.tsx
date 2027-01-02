@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo, useEffect, Suspense } from 'react';
 import Link from 'next/link';
+import { BackButton } from '@/components/BackButton';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { apiRequest, getSchoolToken } from '@/lib/school-api-client';
 
@@ -428,7 +429,7 @@ function ManageClassesContent() {
                         {/* Top row: Google Material 3 Pill Back Button + Breadcrumbs Path */}
                         {activeDivisionData && (
                             <div className="flex items-center gap-1.5 mb-3">
-                                <Link
+                                <BackButton
                                     href={
                                         activeClassData
                                             ? `/school/academics?division=${activeDivisionData.id}&grade=${activeGradeNum}`
@@ -445,18 +446,9 @@ function ManageClassesContent() {
                                             setLocalDivision(null);
                                         }
                                     }}
-                                    className="group inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-[#e2e7ee] text-xs font-medium text-[#444746] hover:text-[#041e49] hover:bg-[#d3e3fd] hover:border-[#c2d7fa] transition-all shadow-[0_1px_2px_rgba(60,64,67,0.06)] cursor-pointer select-none"
-                                >
-                                    <svg
-                                        className="w-3.5 h-3.5 text-[#444746] group-hover:text-[#041e49] group-hover:-translate-x-0.5 transition-all"
-                                        fill="none"
-                                        viewBox="0 0 24 24"
-                                        stroke="currentColor"
-                                    >
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                                    </svg>
-                                    <span>Back</span>
-                                </Link>
+                                    label="Back"
+                                    className="shadow-[0_1px_2px_rgba(60,64,67,0.06)] hover:text-[#041e49]"
+                                />
 
                                 {/* Path placed right next to Back button styled as a matching pill container */}
                                 <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-[#e2e7ee] text-xs font-medium text-[#444746] shadow-[0_1px_2px_rgba(60,64,67,0.06)]">

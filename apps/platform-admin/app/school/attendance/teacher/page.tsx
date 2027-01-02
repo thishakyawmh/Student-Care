@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { BackButton } from '@/components/BackButton';
 import { StatusChip, ConfirmationModal } from '@student-care/shared-ui';
 import { StudentRecord } from '@/lib/types/school-types';
 import { apiRequest, getSchoolToken } from '@/lib/school-api-client';
@@ -104,12 +105,7 @@ export default function TeacherRollCallPage() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                    <Link
-                        href="/school/attendance"
-                        className="px-4 py-2 text-xs font-medium rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
-                    >
-                        ← Admin View
-                    </Link>
+                    <BackButton href="/school/attendance" label="Admin View" variant="inverse" className="py-2 px-4" />
                     <button
                         onClick={() => setShowSubmitModal(true)}
                         className="px-5 py-2 text-xs font-medium rounded-full bg-white text-[#0b57d0] hover:bg-[#d3e3fd] transition-colors shadow-none"

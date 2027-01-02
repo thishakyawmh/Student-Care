@@ -180,8 +180,8 @@ export const SchoolAdminShell: React.FC<SchoolAdminShellProps> = ({ children }) 
                     {/* Brand header */}
                     <div className="h-[72px] px-4 flex items-center justify-between flex-shrink-0">
                         <Link href="/school" className="flex items-center gap-3 overflow-hidden group">
-                            <div className="w-10 h-10 rounded-2xl bg-[#0b57d0] flex items-center justify-center text-white font-medium text-base shadow-sm group-hover:bg-[#0842a0] transition-colors flex-shrink-0">
-                                SC
+                            <div className="w-10 h-10 rounded-2xl bg-white border border-[#e2e7ee] flex items-center justify-center p-1 shadow-sm group-hover:border-[#c2d7fa] transition-colors flex-shrink-0">
+                                <img src="/logo.png" alt="Student Care" className="w-full h-full object-contain" />
                             </div>
                             {!isCollapsed && (
                                 <div className="flex flex-col truncate">

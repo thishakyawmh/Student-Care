@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { StatusChip, StatCard, ConfirmationModal } from '@student-care/shared-ui';
+import { BackButton } from '@/components/BackButton';
 import type { School, SchoolDisplayStatus } from '@student-care/shared-types';
 import {
     getPlatformToken,
@@ -114,15 +115,7 @@ export default function SchoolDetailsPage() {
         <div className="space-y-6">
             {/* Back button and breadcrumb */}
             <div className="flex items-center justify-between">
-                <Link
-                    href="/schools"
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0b57d0] hover:underline"
-                >
-                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                    </svg>
-                    <span>Back to Schools Directory</span>
-                </Link>
+                <BackButton href="/schools" label="Back to Schools Directory" />
                 <span className="text-xs font-mono text-[#444746] bg-[#f0f4f9] px-3 py-1 rounded-full border border-[#e2e7ee]">
                     ID: {school.id}
                 </span>

@@ -5,8 +5,12 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { StatCard, AlertBanner } from '@student-care/shared-ui';
 import { SriLankaMapDistribution } from '@/components/SriLankaMapDistribution';
+import { AttendanceTrendCard } from '@/components/AttendanceTrendCard';
+import { ParentAdoptionRingCard } from '@/components/ParentAdoptionRingCard';
 import { getPlatformToken, platformApiRequest } from '@/lib/api-client';
 import type {
+    AttendanceTrendPoint,
+    DistrictBreakdownItem,
     PlatformAlert,
     PlatformKPIs,
     ProvinceDistribution,
@@ -22,9 +26,13 @@ interface ApiPlatformOverview {
         totalStudents: number;
         activeStudents: number;
         totalParents: number;
+        linkedParents?: number;
         linkedParentsPercentage: number;
+        averageAttendanceToday?: number;
     };
     provinces: ProvinceDistribution[];
+    districts?: DistrictBreakdownItem[];
+    attendanceTrend?: AttendanceTrendPoint[];
     alerts: Array<{ id: string; severity: 'info' | 'warning' | 'error'; title: string; description: string }>;
     recentActivities: Array<{ id: string; action: string; targetSchoolId: string | null; createdAt: string }>;
 }
@@ -37,6 +45,7 @@ const EMPTY_KPIS: PlatformKPIs = {
     totalStudents: 0,
     activeStudents: 0,
     totalParents: 0,
+    linkedParents: 0,
     linkedParentsPercentage: 0,
     averageAttendanceToday: 0,
 };
@@ -45,6 +54,8 @@ export default function PlatformDashboardPage() {
     const router = useRouter();
     const [kpis, setKpis] = useState<PlatformKPIs>(EMPTY_KPIS);
     const [provinces, setProvinces] = useState<ProvinceDistribution[]>([]);
+    const [districts, setDistricts] = useState<DistrictBreakdownItem[]>([]);
+    const [attendanceTrend, setAttendanceTrend] = useState<AttendanceTrendPoint[]>([]);
     const [alerts, setAlerts] = useState<PlatformAlert[]>([]);
     const [activities, setActivities] = useState<RecentActivityItem[]>([]);
     const [error, setError] = useState<string | null>(null);
@@ -65,6 +76,8 @@ export default function PlatformDashboardPage() {
                     ...data.kpis,
                 });
                 setProvinces(data.provinces ?? []);
+                setDistricts(data.districts ?? []);
+                setAttendanceTrend(data.attendanceTrend ?? []);
                 setAlerts(
                     (data.alerts ?? []).map((a) => ({
                         id: a.id,
@@ -171,97 +184,75 @@ export default function PlatformDashboardPage() {
 
             <SriLankaMapDistribution
                 provinces={provinces}
+                districts={districts}
                 totalSchoolsCount={kpis.totalSchools}
                 totalStudentsCount={kpis.totalStudents}
             />
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                <div className="lg:col-span-2 bg-white rounded-3xl border border-[#e2e7ee] p-6 shadow-[0_1px_2px_0_rgba(60,64,67,0.06)] flex flex-col justify-between">
-                    <div>
-                        <div className="flex items-center justify-between mb-4">
-                            <div>
-                                <h2 className="text-base font-medium text-[#1f1f1f]">Provincial Distribution</h2>
-                                <p className="text-xs text-[#444746]">
-                                    Student population and participating school count across Sri Lankan provinces.
-                                </p>
-                            </div>
-                            <span className="text-xs font-medium px-3 py-1 bg-[#d3e3fd] text-[#041e49] rounded-full">
-                                {provinces.length} Provinces
-                            </span>
-                        </div>
-
-                        {provinces.length === 0 ? (
-                            <p className="text-xs text-[#444746] py-6">
-                                No provincial school records returned from the database yet.
-                            </p>
-                        ) : (
-                            <div className="space-y-3.5">
-                                {provinces.map((prov) => (
-                                    <div key={prov.province} className="space-y-1">
-                                        <div className="flex items-center justify-between text-xs">
-                                            <span className="font-medium text-[#1f1f1f]">{prov.province} Province</span>
-                                            <span className="text-[#444746]">
-                                                {prov.schoolCount} schools • {prov.studentCount.toLocaleString()} students ({prov.percentage}%)
-                                            </span>
-                                        </div>
-                                        <div className="w-full bg-[#e2e7ee] h-2 rounded-full overflow-hidden">
-                                            <div
-                                                className="bg-[#0b57d0] h-full rounded-full transition-all duration-500"
-                                                style={{ width: `${Math.min(100, prov.percentage * 3)}%` }}
-                                            />
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="mt-6 pt-4 border-t border-[#eff3f8] flex items-center justify-between text-xs text-[#444746]">
-                        <span>Live data source: Student Care Control Database</span>
-                        <Link href="/schools" className="text-[#0b57d0] font-medium hover:underline">
-                            View all schools by province →
-                        </Link>
-                    </div>
+            <div className="flex flex-col lg:flex-row gap-6 items-stretch">
+                <div className="flex-1 min-w-0">
+                    <AttendanceTrendCard
+                        averageAttendanceToday={kpis.averageAttendanceToday}
+                        trend={attendanceTrend}
+                    />
                 </div>
 
-                <div className="bg-white rounded-3xl border border-[#e2e7ee] p-6 shadow-[0_1px_2px_0_rgba(60,64,67,0.06)] flex flex-col justify-between">
-                    <div>
-                        <div className="flex items-center justify-between mb-4">
-                            <h2 className="text-base font-medium text-[#1f1f1f]">Audit & Activity</h2>
-                            <Link href="/settings" className="text-xs text-[#0b57d0] font-medium hover:underline">
-                                View Log
+                <div className="w-full lg:w-80 xl:w-96 flex-shrink-0">
+                    <ParentAdoptionRingCard
+                        totalParents={kpis.totalParents}
+                        linkedParents={kpis.linkedParents ?? 0}
+                        linkedPercentage={kpis.linkedParentsPercentage}
+                    />
+                </div>
+            </div>
+
+            {/* Audit & Logging Section at the end */}
+            <div className="bg-white rounded-3xl border border-[#e2e7ee] p-6 shadow-[0_1px_2px_0_rgba(60,64,67,0.06)] flex flex-col justify-between">
+                <div>
+                    <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                        <div>
+                            <h2 className="text-base font-medium text-[#1f1f1f]">Audit &amp; Activity</h2>
+                            <p className="text-xs text-[#444746] mt-0.5">
+                                Recent control-plane administrative actions and school onboarding events.
+                            </p>
+                        </div>
+                        <div className="flex items-center gap-3">
+                            <Link
+                                href="/schools?filter=Pending"
+                                className="py-2 px-4 bg-[#d3e3fd] text-[#041e49] hover:bg-[#c2d7fa] rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+                            >
+                                <span>Review {pendingCount} Pending School Applications</span>
+                                <span>→</span>
+                            </Link>
+                            <Link
+                                href="/settings"
+                                className="py-2 px-3.5 rounded-full bg-[#f0f4f9] hover:bg-[#e2e7ee] text-xs text-[#0b57d0] font-medium transition-colors"
+                            >
+                                View Full Log
                             </Link>
                         </div>
+                    </div>
 
-                        {activities.length === 0 ? (
-                            <p className="text-xs text-[#444746] py-6">No recent audit events recorded.</p>
-                        ) : (
-                            <div className="divide-y divide-[#eff3f8]">
-                                {activities.map((act) => (
-                                    <div key={act.id} className="py-3 first:pt-0 last:pb-0 text-xs">
-                                        <div className="flex items-center justify-between mb-1">
-                                            <span className="font-medium text-[#1f1f1f]">{act.actorName}</span>
-                                            <span className="text-[#444746]">{act.timestamp}</span>
-                                        </div>
-                                        <p className="text-[#444746] mb-1">{act.description}</p>
-                                        <span className="inline-block px-2.5 py-0.5 bg-[#f0f4f9] text-[#444746] rounded-full text-[10px] font-mono border border-[#e2e7ee]">
-                                            {act.target}
-                                        </span>
+                    {activities.length === 0 ? (
+                        <p className="text-xs text-[#444746] py-6 text-center bg-[#f8fafd] rounded-2xl border border-[#e2e7ee]">
+                            No recent audit events recorded.
+                        </p>
+                    ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            {activities.map((act) => (
+                                <div key={act.id} className="p-3.5 rounded-2xl bg-[#f8fafd] border border-[#e2e7ee] text-xs">
+                                    <div className="flex items-center justify-between mb-1">
+                                        <span className="font-medium text-[#1f1f1f]">{act.actorName}</span>
+                                        <span className="text-[#444746]">{act.timestamp}</span>
                                     </div>
-                                ))}
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="mt-6 pt-4 border-t border-[#eff3f8]">
-                        <Link
-                            href="/schools?filter=Pending"
-                            className="w-full py-2.5 px-4 bg-[#d3e3fd] text-[#041e49] hover:bg-[#c2d7fa] rounded-full text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
-                        >
-                            <span>Review {pendingCount} Pending School Applications</span>
-                            <span>→</span>
-                        </Link>
-                    </div>
+                                    <p className="text-[#444746] mb-1.5">{act.description}</p>
+                                    <span className="inline-block px-2.5 py-0.5 bg-white text-[#444746] rounded-full text-[10px] font-mono border border-[#e2e7ee]">
+                                        {act.target}
+                                    </span>
+                                </div>
+                            ))}
+                        </div>
+                    )}
                 </div>
             </div>
         </div>

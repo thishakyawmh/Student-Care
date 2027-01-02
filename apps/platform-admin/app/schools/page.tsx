@@ -18,26 +18,33 @@ function SchoolsDirectoryContent() {
     const [selectedStatus, setSelectedStatus] = useState<string>(initialFilter);
     const [selectedProvince, setSelectedProvince] = useState<string>('All');
     const [currentPage, setCurrentPage] = useState(1);
+    const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const itemsPerPage = 8;
 
-    useEffect(() => {
-        if (!getPlatformToken()) return;
-        let cancelled = false;
+    const loadSchools = () => {
+        if (!getPlatformToken()) {
+            setIsLoading(false);
+            return;
+        }
+        setIsLoading(true);
+        setError(null);
         platformApiRequest<RawPlatformSchool[]>('/api/v1/platform/schools')
             .then((rows) => {
-                if (!cancelled && Array.isArray(rows)) {
+                if (Array.isArray(rows)) {
                     setSchools(rows.map(mapRawSchoolToUi) as School[]);
                 }
             })
             .catch((err) => {
-                if (!cancelled) {
-                    setError(err instanceof Error ? err.message : 'Failed to load schools directory.');
-                }
+                setError(err instanceof Error ? err.message : 'Failed to load schools directory.');
+            })
+            .finally(() => {
+                setIsLoading(false);
             });
-        return () => {
-            cancelled = true;
-        };
+    };
+
+    useEffect(() => {
+        loadSchools();
     }, []);
 
     // Keep search and filter synced when URL searchParams change (e.g. header search bar)
@@ -150,7 +157,7 @@ function SchoolsDirectoryContent() {
         },
     ];
 
-    const statusOptions = ['All', 'Active', 'Pending', 'Suspended', 'Public', 'Private'];
+    const statusOptions = ['All', 'Active', 'Pending', 'Suspended'];
     const provinceOptions = [
         'All',
         'Western',
@@ -176,7 +183,7 @@ function SchoolsDirectoryContent() {
                 </div>
                 <Link
                     href="/schools/register"
-                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0b57d0] text-white text-sm font-medium rounded-full hover:bg-[#0842a0] transition-colors shadow-none"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0b57d0] text-white text-sm font-medium rounded-full hover:bg-[#0842a0] transition-colors shadow-none flex-shrink-0 w-fit"
                 >
                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
@@ -201,7 +208,7 @@ function SchoolsDirectoryContent() {
                             className="w-full pl-9 pr-4 py-2 text-sm bg-[#f0f4f9] border border-transparent rounded-full text-[#1f1f1f] placeholder-[#747775] focus:bg-white focus:outline-none focus:border-[#0b57d0] focus:ring-2 focus:ring-[#0b57d0]/20 transition-all"
                         />
                         <svg
-                            className="w-4 h-4 text-[#444746] absolute left-3 top-3"
+                            className="w-4 h-4 text-[#444746] absolute left-3 top-2.5"
                             fill="none"
                             viewBox="0 0 24 24"
                             stroke="currentColor"
@@ -254,14 +261,33 @@ function SchoolsDirectoryContent() {
                 </div>
             </div>
 
+            {error && (
+                <div className="p-4 bg-[#fce8e6] border border-[#f9d2cf] text-[#c5221f] text-xs font-medium rounded-2xl flex items-center justify-between gap-3">
+                    <span>{error}</span>
+                    <button
+                        type="button"
+                        onClick={loadSchools}
+                        className="px-3 py-1 rounded-full bg-white text-[#c5221f] border border-[#f9d2cf] hover:bg-[#fff8f7] font-medium flex-shrink-0"
+                    >
+                        Retry
+                    </button>
+                </div>
+            )}
+
             {/* Schools Table */}
             <DataTable
                 columns={columns}
                 data={paginatedSchools}
                 keyExtractor={(item) => item.id}
-                emptyMessage="No schools match the specified search and filter criteria."
+                isLoading={isLoading}
+                onRowClick={(item) => router.push(`/schools/${item.id}`)}
+                emptyMessage={
+                    schools.length === 0 && search === '' && selectedStatus === 'All' && selectedProvince === 'All'
+                        ? 'No schools have been registered yet. Click "Register New School" to onboard a school.'
+                        : 'No schools match the specified search and filter criteria.'
+                }
                 pagination={{
-                    currentPage,
+                    currentPage: Math.min(currentPage, totalPages),
                     totalPages,
                     totalItems: filteredSchools.length,
                     itemsPerPage,

@@ -78,7 +78,7 @@ function AccountActivationContent() {
 
                     <div className="pt-2">
                         <Link
-                            href="/login?portal=school"
+                            href="/login/school"
                             className="w-full py-2.5 bg-[#0b57d0] hover:bg-[#0842a0] text-white text-sm font-semibold rounded-full flex items-center justify-center transition-colors shadow-sm"
                         >
                             Sign In to School Portal
@@ -93,8 +93,8 @@ function AccountActivationContent() {
         <div className="min-h-screen bg-[#f8fafd] flex flex-col justify-center items-center p-4">
             <div className="w-full max-w-md bg-white rounded-[28px] border border-[#e2e7ee] p-8 shadow-sm space-y-6">
                 <div className="flex flex-col items-center text-center space-y-2">
-                    <div className="w-12 h-12 rounded-xl bg-[#0b57d0] flex items-center justify-center text-white font-bold text-lg shadow-sm">
-                        SC
+                    <div className="w-14 h-14 rounded-2xl bg-white border border-[#e2e7ee] flex items-center justify-center p-1.5 shadow-sm">
+                        <img src="/logo.png" alt="Student Care" className="w-full h-full object-contain" />
                     </div>
                     <h1 className="text-xl font-bold text-[#1f1f1f]">Activate Your Administrator Account</h1>
                     <p className="text-xs text-[#444746]">

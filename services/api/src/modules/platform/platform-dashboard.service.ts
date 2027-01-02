@@ -12,6 +12,14 @@ export const SRI_LANKA_PROVINCES = [
   'Northern',
 ] as const;
 
+export interface AttendanceTrendPoint {
+  date: string;
+  label: string;
+  presentCount: number;
+  totalMarked: number;
+  rate: number;
+}
+
 export interface NationalPlatformKpis {
   totalSchools: number;
   activeSchools: number;
@@ -22,6 +30,7 @@ export interface NationalPlatformKpis {
   totalParents: number;
   linkedParents: number;
   linkedParentsPercentage: number;
+  averageAttendanceToday: number;
   activeProvisioningJobs: number;
   failedProvisioningJobs: number;
 }
@@ -32,6 +41,13 @@ export interface ProvincialBreakdownItem {
   activeSchoolCount: number;
   studentCount: number;
   percentage: number;
+}
+
+export interface DistrictBreakdownItem {
+  district: string;
+  province: string;
+  schoolCount: number;
+  studentCount: number;
 }
 
 export interface PlatformActivityItem {
@@ -52,6 +68,8 @@ export interface PlatformAlertItem {
 export interface PlatformDashboardOverview {
   kpis: NationalPlatformKpis;
   provinces: ProvincialBreakdownItem[];
+  districts: DistrictBreakdownItem[];
+  attendanceTrend: AttendanceTrendPoint[];
   alerts: PlatformAlertItem[];
   recentActivities: PlatformActivityItem[];
   generatedAt: string;
@@ -60,6 +78,7 @@ export interface PlatformDashboardOverview {
 interface SchoolAggregateRow {
   id: string;
   province: string | null;
+  district?: string | null;
   status: string;
   schema_name: string;
 }
@@ -82,51 +101,166 @@ interface ActivityRow {
   created_at: Date | string;
 }
 
-async function aggregateTenantStudentCounts(
-  schools: SchoolAggregateRow[]
-): Promise<Map<string, { total: number; active: number }>> {
-  const countsBySchoolId = new Map<string, { total: number; active: number }>();
-  const activeSchools = schools.filter((s) => s.status === 'ACTIVE');
-
-  if (activeSchools.length === 0) {
-    return countsBySchoolId;
-  }
-
-  const targetSchemas = activeSchools.map((s) => s.schema_name);
-  const schemasWithStudents = await dbManager.withControlSchema(async (client) => {
-    const res = await client.query<{ table_schema: string }>(
-      `SELECT table_schema
-       FROM information_schema.tables
-       WHERE table_schema = ANY($1::text[])
-         AND table_name = 'students'
-         AND table_type = 'BASE TABLE'`,
-      [targetSchemas]
-    );
-    return new Set(res.rows.map((r) => r.table_schema));
+function getRecentColomboSchoolDays(schoolDaysCount: number): {
+  todayDate: string;
+  schoolDays: Array<{ date: string; label: string }>;
+} {
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Colombo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const dayLabelFormatter = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Colombo',
+    weekday: 'short',
   });
 
-  for (const school of activeSchools) {
-    if (!schemasWithStudents.has(school.schema_name)) {
+  const now = Date.now();
+  const todayDate = formatter.format(new Date(now));
+  const schoolDays: Array<{ date: string; label: string }> = [];
+
+  for (let offset = 0; schoolDays.length < schoolDaysCount && offset < 21; offset++) {
+    const dt = new Date(now - offset * 24 * 60 * 60 * 1000);
+    const label = dayLabelFormatter.format(dt);
+    if (label === 'Sat' || label === 'Sun') {
       continue;
     }
-
-    const row = await dbManager.withSchoolSchema(school.id, async (client) => {
-      const res = await client.query<{ total: string; active: string }>(
-        `SELECT
-           COUNT(*)::text AS total,
-           COUNT(*) FILTER (WHERE is_active = TRUE)::text AS active
-         FROM students`
-      );
-      return res.rows[0] ?? { total: '0', active: '0' };
-    });
-
-    countsBySchoolId.set(school.id, {
-      total: Number(row.total),
-      active: Number(row.active),
+    schoolDays.unshift({
+      date: formatter.format(dt),
+      label,
     });
   }
 
-  return countsBySchoolId;
+  return { todayDate, schoolDays };
+}
+
+interface TenantMetricsAggregation {
+  studentCounts: Map<string, { total: number; active: number }>;
+  attendanceTrend: AttendanceTrendPoint[];
+  averageAttendanceToday: number;
+}
+
+async function aggregateTenantMetrics(
+  schools: SchoolAggregateRow[]
+): Promise<TenantMetricsAggregation> {
+  const studentCounts = new Map<string, { total: number; active: number }>();
+  const { todayDate, schoolDays } = getRecentColomboSchoolDays(5);
+  const attendanceBuckets = new Map<string, { present: number; total: number }>();
+  for (const day of schoolDays) {
+    attendanceBuckets.set(day.date, { present: 0, total: 0 });
+  }
+  if (!attendanceBuckets.has(todayDate)) {
+    attendanceBuckets.set(todayDate, { present: 0, total: 0 });
+  }
+
+  const activeSchools = schools.filter((s) => s.status === 'ACTIVE');
+
+  if (activeSchools.length > 0) {
+    const targetSchemas = activeSchools.map((s) => s.schema_name);
+    const { schemasWithStudents, schemasWithAttendance } = await dbManager.withControlSchema(
+      async (client) => {
+        const res = await client.query<{ table_schema: string; table_name?: string }>(
+          `SELECT table_schema, table_name
+           FROM information_schema.tables
+           WHERE table_schema = ANY($1::text[])
+             AND table_name IN ('students', 'daily_attendance')
+             AND table_type = 'BASE TABLE'`,
+          [targetSchemas]
+        );
+        const studentsSet = new Set<string>();
+        const attendanceSet = new Set<string>();
+        for (const r of res.rows) {
+          if (!r.table_name || r.table_name === 'students') {
+            studentsSet.add(r.table_schema);
+          }
+          if (r.table_name === 'daily_attendance') {
+            attendanceSet.add(r.table_schema);
+          }
+        }
+        return { schemasWithStudents: studentsSet, schemasWithAttendance: attendanceSet };
+      }
+    );
+
+    const startDate = schoolDays[0]?.date ?? todayDate;
+    const endDate = todayDate;
+
+    for (const school of activeSchools) {
+      const hasStudents = schemasWithStudents.has(school.schema_name);
+      const hasAttendance = schemasWithAttendance.has(school.schema_name);
+      if (!hasStudents && !hasAttendance) {
+        continue;
+      }
+
+      await dbManager.withSchoolSchema(school.id, async (client) => {
+        if (hasStudents) {
+          const res = await client.query<{ total: string; active: string }>(
+            `SELECT
+               COUNT(*)::text AS total,
+               COUNT(*) FILTER (WHERE is_active = TRUE)::text AS active
+             FROM students`
+          );
+          const row = res.rows[0] ?? { total: '0', active: '0' };
+          studentCounts.set(school.id, {
+            total: Number(row.total),
+            active: Number(row.active),
+          });
+        }
+
+        if (hasAttendance) {
+          const attRes = await client.query<{
+            date_str: string;
+            present_count: string;
+            total_marked: string;
+          }>(
+            `SELECT
+               attendance_date::text AS date_str,
+               COUNT(*) FILTER (WHERE status IN ('PRESENT', 'LATE', 'HALF_DAY'))::text AS present_count,
+               COUNT(*)::text AS total_marked
+             FROM daily_attendance
+             WHERE attendance_date >= $1::date
+               AND attendance_date <= $2::date
+             GROUP BY attendance_date`,
+            [startDate, endDate]
+          );
+
+          for (const row of attRes.rows) {
+            const key = row.date_str.slice(0, 10);
+            const bucket = attendanceBuckets.get(key);
+            if (bucket) {
+              bucket.present += Number(row.present_count);
+              bucket.total += Number(row.total_marked);
+            }
+          }
+        }
+      });
+    }
+  }
+
+  const attendanceTrend: AttendanceTrendPoint[] = schoolDays.map((day) => {
+    const bucket = attendanceBuckets.get(day.date) ?? { present: 0, total: 0 };
+    const rate =
+      bucket.total > 0 ? Number(((bucket.present / bucket.total) * 100).toFixed(1)) : 0;
+    return {
+      date: day.date,
+      label: day.label,
+      presentCount: bucket.present,
+      totalMarked: bucket.total,
+      rate,
+    };
+  });
+
+  const todayBucket = attendanceBuckets.get(todayDate) ?? { present: 0, total: 0 };
+  const averageAttendanceToday =
+    todayBucket.total > 0
+      ? Number(((todayBucket.present / todayBucket.total) * 100).toFixed(1))
+      : 0;
+
+  return {
+    studentCounts,
+    attendanceTrend,
+    averageAttendanceToday,
+  };
 }
 
 function buildProvincialBreakdown(
@@ -172,6 +306,31 @@ function buildProvincialBreakdown(
   });
 }
 
+function buildDistrictBreakdown(
+  schools: SchoolAggregateRow[],
+  studentCounts: Map<string, { total: number; active: number }>
+): DistrictBreakdownItem[] {
+  const bucket = new Map<string, DistrictBreakdownItem>();
+
+  for (const school of schools) {
+    const cleanedDistrict = school.district?.trim().replace(/\s+District$/i, '');
+    if (!cleanedDistrict) continue;
+    const cleanedProvince = school.province?.trim().replace(/\s+Province$/i, '') || 'Unassigned';
+    const key = `${cleanedProvince.toLowerCase()}::${cleanedDistrict.toLowerCase()}`;
+    const existing = bucket.get(key) ?? {
+      district: cleanedDistrict,
+      province: cleanedProvince,
+      schoolCount: 0,
+      studentCount: 0,
+    };
+    existing.schoolCount += 1;
+    existing.studentCount += studentCounts.get(school.id)?.total ?? 0;
+    bucket.set(key, existing);
+  }
+
+  return Array.from(bucket.values());
+}
+
 function buildOperationalAlerts(kpis: NationalPlatformKpis): PlatformAlertItem[] {
   const alerts: PlatformAlertItem[] = [];
 
@@ -205,7 +364,7 @@ function buildOperationalAlerts(kpis: NationalPlatformKpis): PlatformAlertItem[]
 export async function getPlatformDashboardOverview(): Promise<PlatformDashboardOverview> {
   const controlData = await dbManager.withControlSchema(async (client) => {
     const schoolsRes = await client.query<SchoolAggregateRow>(
-      `SELECT id, province, status::text AS status, schema_name
+      `SELECT id, province, district, status::text AS status, schema_name
        FROM schools
        WHERE status != 'ARCHIVED'`
     );
@@ -247,7 +406,8 @@ export async function getPlatformDashboardOverview(): Promise<PlatformDashboardO
     };
   });
 
-  const studentCounts = await aggregateTenantStudentCounts(controlData.schools);
+  const { studentCounts, attendanceTrend, averageAttendanceToday } =
+    await aggregateTenantMetrics(controlData.schools);
 
   let totalStudents = 0;
   let activeStudents = 0;
@@ -276,11 +436,13 @@ export async function getPlatformDashboardOverview(): Promise<PlatformDashboardO
     totalParents,
     linkedParents,
     linkedParentsPercentage,
+    averageAttendanceToday,
     activeProvisioningJobs: Number(controlData.jobCounts.active_jobs),
     failedProvisioningJobs: Number(controlData.jobCounts.failed_jobs),
   };
 
   const provinces = buildProvincialBreakdown(controlData.schools, studentCounts);
+  const districts = buildDistrictBreakdown(controlData.schools, studentCounts);
   const alerts = buildOperationalAlerts(kpis);
   const recentActivities: PlatformActivityItem[] = controlData.activities.map((row) => ({
     id: row.id,
@@ -296,6 +458,8 @@ export async function getPlatformDashboardOverview(): Promise<PlatformDashboardO
   return {
     kpis,
     provinces,
+    districts,
+    attendanceTrend,
     alerts,
     recentActivities,
     generatedAt: new Date().toISOString(),

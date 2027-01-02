@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Stepper, InputField, Button } from '@student-care/shared-ui';
+import { BackButton } from '@/components/BackButton';
 import { getPlatformToken, platformApiRequest } from '@/lib/api-client';
 
 interface RegistrationFormData {
@@ -211,15 +212,7 @@ export default function RegisterSchoolPage() {
         <div className="max-w-6xl mx-auto space-y-8">
             {/* Header */}
             <div>
-                <Link
-                    href="/schools"
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0b57d0] hover:underline mb-2"
-                >
-                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                    </svg>
-                    <span>Back to Schools</span>
-                </Link>
+                <BackButton href="/schools" label="Back to Schools" className="mb-3" />
                 <h1 className="text-[26px] font-medium text-[#1f1f1f] tracking-tight">Register New School</h1>
                 <p className="text-sm text-[#444746]">
                     Onboard a school onto the national platform and invite its primary school administrator.
