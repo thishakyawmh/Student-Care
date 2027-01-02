@@ -18,6 +18,8 @@ import {
 import { asyncHandler, sendSuccess } from '../../utils/http';
 import { rollCallSubmitSchema } from '../../modules/attendance/attendance.schema';
 import { listMyAssignedClasses, submitRollCall } from '../../modules/attendance/roll-call.service';
+import { manualCorrectionSchema } from '../../modules/attendance/attendance.schema';
+import { correctAttendance, listCorrections } from '../../modules/attendance/corrections.service';
 
 const router = Router();
 
@@ -73,6 +75,23 @@ router.get(
     asyncHandler(async (req, res) => {
         const classes = await listMyAssignedClasses(req);
         sendSuccess(res, 200, classes);
+    })
+);
+
+router.patch(
+    '/:attendanceId/correct',
+    asyncHandler(async (req, res) => {
+        const input = parseWithSchema(manualCorrectionSchema, req.body);
+        const result = await correctAttendance(req, String(req.params.attendanceId), input);
+        sendSuccess(res, 200, result);
+    })
+);
+
+router.get(
+    '/:attendanceId/corrections',
+    asyncHandler(async (req, res) => {
+        const corrections = await listCorrections(req, String(req.params.attendanceId));
+        sendSuccess(res, 200, corrections);
     })
 );
 
