@@ -41,3 +41,18 @@ CREATE TABLE IF NOT EXISTS student_guardians (
 CREATE INDEX IF NOT EXISTS idx_students_class_stream ON students(class_stream_id);
 CREATE INDEX IF NOT EXISTS idx_students_status ON students(status);
 CREATE INDEX IF NOT EXISTS idx_guardians_phone ON guardians(phone);
+
+CREATE TABLE IF NOT EXISTS student_enrollments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    student_id UUID NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    academic_year_id UUID NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
+    class_stream_id UUID NOT NULL REFERENCES class_streams(id) ON DELETE RESTRICT,
+    roll_no TEXT,
+    status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (
+        status IN ('ACTIVE', 'PROMOTED', 'REPEATED', 'TRANSFERRED', 'GRADUATED')
+    ),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (student_id, academic_year_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_enrollments_year_class ON student_enrollments(academic_year_id, class_stream_id);
