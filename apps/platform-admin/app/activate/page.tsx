@@ -4,12 +4,15 @@ import React, { useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { InputField } from '@student-care/shared-ui';
-import { platformApiRequest, savePlatformSession, PlatformSession } from '@/lib/api-client';
+import { platformApiRequest } from '@/lib/api-client';
+import { saveSchoolSession, SchoolSession } from '@/lib/school-api-client';
 
 function AccountActivationContent() {
     const searchParams = useSearchParams();
+    const initialSchoolId = searchParams.get('schoolId') || '';
     const initialToken = searchParams.get('token') || '';
 
+    const [schoolId, setSchoolId] = useState(initialSchoolId);
     const [token, setToken] = useState(initialToken);
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
@@ -21,6 +24,10 @@ function AccountActivationContent() {
 
     const handleActivate = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!schoolId.trim()) {
+            setError('School ID is required.');
+            return;
+        }
         if (!token.trim()) {
             setError('Invitation token is required.');
             return;
@@ -41,14 +48,15 @@ function AccountActivationContent() {
         setError('');
         setIsSubmitting(true);
         try {
-            const session = await platformApiRequest<PlatformSession>('/api/v1/auth/activate', {
+            const session = await platformApiRequest<SchoolSession>('/api/v1/auth/activate', {
                 method: 'POST',
                 body: JSON.stringify({
+                    schoolId: schoolId.trim().toLowerCase(),
                     token: token.trim(),
                     password,
                 }),
             });
-            savePlatformSession(session);
+            saveSchoolSession(session);
             setActivatedEmail(session.user?.email || '');
             setIsActivated(true);
         } catch (err) {
@@ -109,6 +117,13 @@ function AccountActivationContent() {
                 )}
 
                 <form onSubmit={handleActivate} className="space-y-4">
+                    <InputField
+                        label="School ID *"
+                        value={schoolId}
+                        onChange={(e) => setSchoolId(e.target.value)}
+                        placeholder="e.g. sch_ananda_001"
+                    />
+
                     <InputField
                         label="Invitation Token *"
                         value={token}

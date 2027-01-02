@@ -197,7 +197,7 @@ async function aggregateTenantMetrics(
           const res = await client.query<{ total: string; active: string }>(
             `SELECT
                COUNT(*)::text AS total,
-               COUNT(*) FILTER (WHERE is_active = TRUE)::text AS active
+               COUNT(*) FILTER (WHERE status = 'ACTIVE')::text AS active
              FROM students`
           );
           const row = res.rows[0] ?? { total: '0', active: '0' };
