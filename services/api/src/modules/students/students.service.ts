@@ -55,6 +55,12 @@ export async function listStudents(req: Request, query: ListStudentsQuery) {
     const result = await client.query(
       `SELECT st.id, st.admission_no AS "admissionNo", st.name, st.gender,
               st.dob, st.roll_no AS "rollNo", st.address, st.status,
+              st.admission_date AS "admissionDate",
+              st.medium_of_instruction AS "mediumOfInstruction",
+              st.calling_name AS "callingName",
+              st.birth_cert_no AS "birthCertNo",
+              st.nationality, st.religion, st.district,
+              st.temporary_address AS "temporaryAddress",
               st.class_stream_id AS "classStreamId",
               cs.section, g.name AS "gradeName", g.level AS "gradeLevel",
               pg.name AS "guardianName", pg.phone AS "guardianPhone",
@@ -100,6 +106,12 @@ export async function getStudentById(req: Request, studentIdOrAdmissionNo: strin
     const result = await client.query(
       `SELECT st.id, st.admission_no AS "admissionNo", st.name, st.gender,
               st.dob, st.roll_no AS "rollNo", st.address, st.status,
+              st.admission_date AS "admissionDate",
+              st.medium_of_instruction AS "mediumOfInstruction",
+              st.calling_name AS "callingName",
+              st.birth_cert_no AS "birthCertNo",
+              st.nationality, st.religion, st.district,
+              st.temporary_address AS "temporaryAddress",
               st.class_stream_id AS "classStreamId",
               cs.section, g.name AS "gradeName", g.level AS "gradeLevel",
               pg.name AS "guardianName", pg.phone AS "guardianPhone",
@@ -145,19 +157,37 @@ export async function createStudent(req: Request, input: CreateStudentInput) {
     }
 
     const inserted = await client.query(
-      `INSERT INTO students (admission_no, name, gender, dob, class_stream_id, roll_no, address)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       RETURNING id, admission_no AS "admissionNo", name, gender, dob,
+      `INSERT INTO students (
+         admission_no, admission_date, medium_of_instruction,
+         name, calling_name, gender, dob, birth_cert_no,
+         nationality, religion, class_stream_id, roll_no,
+         district, address, temporary_address
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+       RETURNING id, admission_no AS "admissionNo",
+                 admission_date AS "admissionDate",
+                 medium_of_instruction AS "mediumOfInstruction",
+                 name, calling_name AS "callingName", gender, dob,
+                 birth_cert_no AS "birthCertNo", nationality, religion,
                  class_stream_id AS "classStreamId", roll_no AS "rollNo",
-                 address, status, created_at AS "createdAt"`,
+                 district, address, temporary_address AS "temporaryAddress",
+                 status, created_at AS "createdAt"`,
       [
         input.admissionNo,
+        input.admissionDate ?? null,
+        input.mediumOfInstruction ?? null,
         input.name,
+        input.callingName ?? null,
         input.gender ?? null,
         input.dob ?? null,
+        input.birthCertNo ?? null,
+        input.nationality ?? null,
+        input.religion ?? null,
         input.classStreamId ?? null,
         input.rollNo ?? null,
+        input.district ?? null,
         input.address ?? null,
+        input.temporaryAddress ?? null,
       ]
     );
 

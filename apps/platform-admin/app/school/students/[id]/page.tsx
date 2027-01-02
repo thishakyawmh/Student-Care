@@ -13,6 +13,16 @@ export default function StudentProfilePage() {
     const studentId = params?.id as string;
     const decodedId = decodeURIComponent(studentId || '').trim();
     const [student, setStudent] = useState<StudentRecord | null>(null);
+    const [extraDetails, setExtraDetails] = useState({
+        admissionDate: '',
+        mediumOfInstruction: '',
+        callingName: '',
+        birthCertNo: '',
+        nationality: '',
+        religion: '',
+        district: '',
+        temporaryAddress: '',
+    });
     const [isLoading, setIsLoading] = useState(true);
     const [calendarOverrides, setCalendarOverrides] = useState<Record<number, { status: 'PRESENT' | 'LATE' | 'ABSENT'; time: string | null }>>({});
 
@@ -40,6 +50,14 @@ export default function StudentProfilePage() {
             rollNo?: number | string;
             dob?: string;
             address?: string;
+            admissionDate?: string | null;
+            mediumOfInstruction?: string | null;
+            callingName?: string | null;
+            birthCertNo?: string | null;
+            nationality?: string | null;
+            religion?: string | null;
+            district?: string | null;
+            temporaryAddress?: string | null;
             guardianName?: string;
             guardianPhone?: string;
             guardianRelation?: string;
@@ -73,6 +91,16 @@ export default function StudentProfilePage() {
                             ? 'EXCUSED'
                             : 'ABSENT',
                     status: s.status === 'SUSPENDED' ? 'SUSPENDED' : s.status === 'TRANSFERRED' ? 'TRANSFERRED' : 'ACTIVE',
+                });
+                setExtraDetails({
+                    admissionDate: s.admissionDate ? String(s.admissionDate).slice(0, 10) : '',
+                    mediumOfInstruction: s.mediumOfInstruction || '',
+                    callingName: s.callingName || '',
+                    birthCertNo: s.birthCertNo || '',
+                    nationality: s.nationality || '',
+                    religion: s.religion || '',
+                    district: s.district || '',
+                    temporaryAddress: s.temporaryAddress || '',
                 });
             })
             .catch(() => {
@@ -232,15 +260,15 @@ export default function StudentProfilePage() {
         },
     };
 
-    const callingName = student.name.split(' ')[0] || student.name;
-    const admissionDate = '—';
-    const birthCertNo = '—';
-    const religion = '—';
-    const nationality = '—';
-    const medium = '—';
-    const district = '—';
+    const callingName = extraDetails.callingName || student.name.split(' ')[0] || student.name;
+    const admissionDate = extraDetails.admissionDate || '—';
+    const birthCertNo = extraDetails.birthCertNo || '—';
+    const religion = extraDetails.religion || '—';
+    const nationality = extraDetails.nationality || '—';
+    const medium = extraDetails.mediumOfInstruction || '—';
+    const district = extraDetails.district || '—';
     const permanentAddress = student.address || '—';
-    const temporaryAddress = student.address || '—';
+    const temporaryAddress = extraDetails.temporaryAddress || student.address || '—';
     const bloodGroup = '—';
     const allergies = '—';
     const diseases = '—';
