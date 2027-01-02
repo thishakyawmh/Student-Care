@@ -340,13 +340,17 @@ function AssessmentsContent() {
         <div className="space-y-6">
             <div>
                 <BackButton
-                    onClick={() => {
-                        if (typeof window !== 'undefined' && window.history.length > 1) {
-                            router.back();
-                        } else {
-                            router.push('/school/academics');
-                        }
-                    }}
+                    href={(() => {
+                        if (!gradeParam) return '/school/academics';
+                        const gradeNum = Number(gradeParam);
+                        const division =
+                            gradeNum >= 1 && gradeNum <= 5
+                                ? 'primary'
+                                : gradeNum >= 6 && gradeNum <= 11
+                                ? 'secondary'
+                                : 'tertiary';
+                        return `/school/academics?division=${division}&grade=${gradeNum}`;
+                    })()}
                 />
             </div>
 
