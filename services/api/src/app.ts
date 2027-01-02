@@ -12,6 +12,7 @@ import studentRoutes from './routes/v1/students';
 import guardianRoutes from './routes/v1/guardians';
 import academicsRoutes from './routes/v1/academics';
 import assessmentsRoutes from './routes/v1/assessments';
+import { devicesAdminRouter, deviceGateRouter } from './routes/v1/devices';
 
 export function createApp(): Application {
   const app = express();
@@ -36,6 +37,8 @@ export function createApp(): Application {
   app.use('/api/v1/guardians', guardianRoutes);
   app.use('/api/v1/academics', academicsRoutes);
   app.use('/api/v1/assessments', assessmentsRoutes);
+  app.use('/api/v1/devices', devicesAdminRouter);
+  app.use('/api/v1/device-gate', deviceGateRouter);
 
   // Catch 404
   app.use(notFoundHandler);
