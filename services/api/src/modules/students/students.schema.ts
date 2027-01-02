@@ -41,7 +41,15 @@ export const enrolStudentSchema = z.object({
   rollNo: z.string().trim().max(20).optional(),
 });
 
+export const bulkPromoteSchema = z.object({
+  sourceClassStreamId: z.string().uuid(),
+  targetAcademicYearId: z.string().uuid(),
+  targetClassStreamId: z.string().uuid(),
+  excludeStudentIds: z.array(z.string().uuid()).optional().default([]),
+});
+
 export type ListStudentsQuery = z.infer<typeof listStudentsQuerySchema>;
 export type CreateStudentInput = z.infer<typeof createStudentSchema>;
 export type UpdateStudentInput = z.infer<typeof updateStudentSchema>;
 export type EnrolStudentInput = z.infer<typeof enrolStudentSchema>;
+export type BulkPromoteInput = z.infer<typeof bulkPromoteSchema>;

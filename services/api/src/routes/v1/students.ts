@@ -4,12 +4,14 @@ import { requireRealm } from '../../middleware/authorize';
 import { tenantContext } from '../../middleware/tenant-context';
 import { parseWithSchema } from '../../modules/auth/auth.schema';
 import {
+  bulkPromoteSchema,
   createStudentSchema,
   enrolStudentSchema,
   listStudentsQuerySchema,
   updateStudentSchema,
 } from '../../modules/students/students.schema';
 import {
+  bulkPromoteStudents,
   createStudent,
   deleteStudent,
   enrolStudent,
@@ -55,6 +57,15 @@ router.patch(
     const input = parseWithSchema(updateStudentSchema, req.body);
     const updated = await updateStudent(req, String(req.params.id), input);
     sendSuccess(res, 200, updated);
+  })
+);
+
+router.post(
+  '/promote',
+  asyncHandler(async (req, res) => {
+    const input = parseWithSchema(bulkPromoteSchema, req.body);
+    const result = await bulkPromoteStudents(req, input);
+    sendSuccess(res, 200, result);
   })
 );
 

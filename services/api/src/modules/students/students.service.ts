@@ -4,6 +4,7 @@ import { withRequestTenant } from '../../middleware/tenant-context';
 import { createHttpError } from '../../utils/http';
 import { encryptNic, hashNic } from './nic-crypto.util';
 import type {
+  BulkPromoteInput,
   CreateStudentInput,
   EnrolStudentInput,
   ListStudentsQuery,
@@ -375,4 +376,51 @@ export async function deleteStudent(req: Request, studentId: string) {
     name: deletedStudent.name,
     deleted: true,
   };
+}
+
+const PROMOTE_ALLOWED_ROLES = new Set(['SCHOOL_ADMIN', 'PRINCIPAL', 'Section Head']);
+
+export async function bulkPromoteStudents(req: Request, input: BulkPromoteInput) {
+  const role = req.auth?.role ?? '';
+  if (!PROMOTE_ALLOWED_ROLES.has(role)) {
+    throw createHttpError(
+      403,
+      'FORBIDDEN_PROMOTION',
+      'Only School Admin, Principal, or Section Head can run bulk promotion'
+    );
+  }
+
+  return withRequestTenant(req, async (client) => {
+    const studentsRes = await client.query<{ id: string; roll_no: string | null }>(
+      `SELECT id, roll_no FROM students
+       WHERE class_stream_id = $1 AND status = 'ACTIVE'`,
+      [input.sourceClassStreamId]
+    );
+
+    const excluded = new Set(input.excludeStudentIds);
+    let promotedCount = 0;
+
+    for (const student of studentsRes.rows) {
+      if (excluded.has(student.id)) continue;
+
+      await client.query(
+        `INSERT INTO student_enrollments (student_id, academic_year_id, class_stream_id, roll_no, status)
+         VALUES ($1, $2, $3, $4, 'ACTIVE')
+         ON CONFLICT (student_id, academic_year_id) DO NOTHING`,
+        [student.id, input.targetAcademicYearId, input.targetClassStreamId, student.roll_no]
+      );
+
+      await client.query(
+        `UPDATE students SET class_stream_id = $1, updated_at = NOW() WHERE id = $2`,
+        [input.targetClassStreamId, student.id]
+      );
+      promotedCount++;
+    }
+
+    return {
+      promotedCount,
+      targetAcademicYearId: input.targetAcademicYearId,
+      targetClassStreamId: input.targetClassStreamId,
+    };
+  });
 }
