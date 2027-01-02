@@ -87,9 +87,15 @@ export async function getNoticeById(req: Request, noticeId: string) {
 }
 
 export async function createNotice(req: Request, input: CreateNoticeInput) {
-    const staffId = req.auth?.sub ?? null;
-
     return withRequestTenant(req, async (client) => {
+        let staffId: string | null = null;
+        if (req.auth?.sub) {
+            const staffRes = await client.query<{ id: string }>(
+                'SELECT id FROM staff WHERE control_user_id = $1 OR id = $1 LIMIT 1',
+                [req.auth.sub]
+            );
+            staffId = staffRes.rows[0]?.id ?? null;
+        }
         const publishedAt = input.status === 'PUBLISHED' ? new Date().toISOString() : null;
 
         const inserted = await client.query(

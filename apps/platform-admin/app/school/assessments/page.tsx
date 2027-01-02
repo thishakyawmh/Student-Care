@@ -47,6 +47,19 @@ function AssessmentsContent() {
     const [showMarkEntryModal, setShowMarkEntryModal] = useState(false);
     const [showPublishModal, setShowPublishModal] = useState(false);
     const [showCreateModal, setShowCreateModal] = useState(false);
+    const [showSubjectsModal, setShowSubjectsModal] = useState(false);
+    const [viewingAssessment, setViewingAssessment] = useState<AssessmentRecord | null>(null);
+    const [addedSubjects, setAddedSubjects] = useState<string[]>([]);
+    const [viewingSubject, setViewingSubject] = useState<string | null>(null);
+    const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
+    const [editingScore, setEditingScore] = useState<number>(0);
+    const [showEditModal, setShowEditModal] = useState(false);
+    const [editingAssessment, setEditingAssessment] = useState<AssessmentRecord | null>(null);
+    const [editTitle, setEditTitle] = useState('');
+    const [editTerm, setEditTerm] = useState('Term 1');
+    const [editMaxMarks, setEditMaxMarks] = useState('100');
+    const [showDeleteModal, setShowDeleteModal] = useState(false);
+    const [deletingAssessment, setDeletingAssessment] = useState<AssessmentRecord | null>(null);
     const [toastMessage, setToastMessage] = useState<string | null>(null);
 
     // New assessment form
@@ -229,24 +242,82 @@ function AssessmentsContent() {
             align: 'right',
             render: (a) => (
                 <div className="flex items-center justify-end gap-2">
+                    <button
+                        type="button"
+                        title="View Subjects & Marks"
+                        onClick={async () => {
+                            setViewingAssessment(a);
+                            setViewingSubject(null);
+                            setEditingStudentId(null);
+                            setEditingMarks([]);
+                            setAddedSubjects([]);
+                            setShowSubjectsModal(true);
+                            try {
+                                const data = await apiRequest<string[]>(`/api/v1/assessments/${a.id}/subjects`);
+                                if (Array.isArray(data)) {
+                                    setAddedSubjects(data);
+                                }
+                            } catch {
+                                // keep empty list
+                            }
+                            try {
+                                const data = await apiRequest<string[]>(`/api/v1/assessments/${a.id}/subjects`);
+                                if (Array.isArray(data)) {
+                                    setAddedSubjects(data);
+                                }
+                            } catch {
+                                // keep empty list
+                            }
+                        }}
+                        className="p-1.5 text-[#444746] hover:text-[#0b57d0] hover:bg-[#d3e3fd]/50 rounded-full transition-colors"
+                    >
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                        </svg>
+                    </button>
+                    <button
+                        type="button"
+                        title="Edit Assessment"
+                        onClick={() => {
+                            setEditingAssessment(a);
+                            setEditTitle(a.title);
+                            setEditTerm(a.term);
+                            setEditMaxMarks(String(a.maxMarks ?? 100));
+                            setShowEditModal(true);
+                        }}
+                        className="p-1.5 text-[#444746] hover:text-[#0b57d0] hover:bg-[#d3e3fd]/50 rounded-full transition-colors"
+                    >
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                        </svg>
+                    </button>
+                    <button
+                        type="button"
+                        title="Delete Assessment"
+                        onClick={() => {
+                            setDeletingAssessment(a);
+                            setShowDeleteModal(true);
+                        }}
+                        className="p-1.5 text-[#444746] hover:text-[#b3261e] hover:bg-[#fce8e6] rounded-full transition-colors"
+                    >
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                    </button>
                     <Link
                         href={`/school/assessments/${a.id}/marks`}
                         className="px-3.5 py-1 text-xs font-medium text-[#0b57d0] bg-[#d3e3fd] hover:bg-[#c2d7fa] rounded-full transition-colors"
                     >
                         Enter Marks
                     </Link>
-                    {!a.published && (
+                    {!a.published && a.submissionProgress >= 100 && (
                         <button
                             type="button"
-                            disabled={a.submissionProgress < 100}
                             onClick={() => handlePublish(a)}
-                            className={`px-3.5 py-1 text-xs font-medium rounded-full transition-colors shadow-none ${
-                                a.submissionProgress >= 100
-                                    ? 'text-white bg-[#137333] hover:bg-[#0f5132]'
-                                    : 'text-[#5f6368] bg-[#f1f3f4] cursor-not-allowed'
-                            }`}
+                            className="px-3.5 py-1 text-xs font-medium rounded-full transition-colors shadow-none text-white bg-[#137333] hover:bg-[#0f5132]"
                         >
-                            {a.submissionProgress >= 100 ? 'Publish →' : 'Pending'}
+                            Publish →
                         </button>
                     )}
                 </div>
@@ -478,6 +549,280 @@ function AssessmentsContent() {
                 onConfirm={confirmPublish}
                 onClose={() => setShowPublishModal(false)}
             />
+
+            {/* Delete Assessment Confirmation Modal */}
+            <ConfirmationModal
+                isOpen={showDeleteModal}
+                title="Delete Assessment"
+                description={`Are you sure you want to permanently delete "${deletingAssessment?.title}"? All recorded marks for this assessment will also be removed.`}
+                confirmLabel="Delete"
+                cancelLabel="Cancel"
+                onConfirm={async () => {
+                    if (!deletingAssessment) return;
+                    try {
+                        await apiRequest(`/api/v1/assessments/${deletingAssessment.id}`, {
+                            method: 'DELETE',
+                        });
+                        setAssessments((prev) => prev.filter((item) => item.id !== deletingAssessment.id));
+                        setToastMessage('Assessment deleted.');
+                    } catch {
+                        setToastMessage('Failed to delete assessment.');
+                    } finally {
+                        setShowDeleteModal(false);
+                        setDeletingAssessment(null);
+                    }
+                }}
+                onClose={() => {
+                    setShowDeleteModal(false);
+                    setDeletingAssessment(null);
+                }}
+            />
+
+            {/* Edit Assessment Modal */}
+            {showEditModal && editingAssessment && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+                    <div className="bg-white rounded-3xl shadow-xl w-full max-w-md overflow-hidden">
+                        <div className="px-6 py-4 border-b border-[#e2e7ee] flex items-center justify-between">
+                            <h2 className="text-base font-semibold text-[#1f1f1f]">Edit Assessment</h2>
+                            <button
+                                onClick={() => setShowEditModal(false)}
+                                className="p-2 rounded-full hover:bg-[#f0f4f9] text-[#5f6368]"
+                            >
+                                ✕
+                            </button>
+                        </div>
+                        <form
+                            onSubmit={async (e) => {
+                                e.preventDefault();
+                                try {
+                                    await apiRequest(`/api/v1/assessments/${editingAssessment.id}`, {
+                                        method: 'PATCH',
+                                        body: JSON.stringify({
+                                            title: editTitle,
+                                            term: editTerm,
+                                            maxMarks: Number(editMaxMarks) || 100,
+                                        }),
+                                    });
+                                    setAssessments((prev) =>
+                                        prev.map((item) =>
+                                            item.id === editingAssessment.id
+                                                ? { ...item, title: editTitle, term: editTerm as AssessmentRecord['term'], maxMarks: Number(editMaxMarks) || 100 }
+                                                : item
+                                        )
+                                    );
+                                    setToastMessage('Assessment updated.');
+                                } catch {
+                                    setToastMessage('Failed to update assessment.');
+                                }
+                                setShowEditModal(false);
+                            }}
+                            className="p-6 space-y-4"
+                        >
+                            <div>
+                                <label className="block text-xs font-medium text-[#444746] mb-1">Assessment Title</label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={editTitle}
+                                    onChange={(e) => setEditTitle(e.target.value)}
+                                    className="w-full px-3.5 py-2 border border-[#e2e7ee] rounded-xl text-sm"
+                                />
+                            </div>
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block text-xs font-medium text-[#444746] mb-1">Term</label>
+                                    <select
+                                        value={editTerm}
+                                        onChange={(e) => setEditTerm(e.target.value)}
+                                        className="w-full px-3 py-2 border border-[#e2e7ee] rounded-xl text-sm bg-white"
+                                    >
+                                        <option value="Term 1">Term 1</option>
+                                        <option value="Term 2">Term 2</option>
+                                        <option value="Term 3">Term 3</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-medium text-[#444746] mb-1">Max Marks</label>
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        max={1000}
+                                        required
+                                        value={editMaxMarks}
+                                        onChange={(e) => setEditMaxMarks(e.target.value)}
+                                        className="w-full px-3.5 py-2 border border-[#e2e7ee] rounded-xl text-sm"
+                                    />
+                                </div>
+                            </div>
+                            <div className="flex justify-end gap-2 pt-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowEditModal(false)}
+                                    className="px-4 py-2 border border-[#e2e7ee] text-[#1f1f1f] text-xs font-medium rounded-full hover:bg-[#f0f4f9]"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    className="px-4 py-2 bg-[#0b57d0] text-white text-xs font-medium rounded-full hover:bg-[#0842a0]"
+                                >
+                                    Save Changes
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* View Subjects & Marks Modal */}
+            {showSubjectsModal && viewingAssessment && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+                    <div className="bg-white rounded-3xl shadow-xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[85vh]">
+                        <div className="px-6 py-4 border-b border-[#e2e7ee] flex items-center justify-between">
+                            <div>
+                                <h2 className="text-base font-semibold text-[#1f1f1f]">
+                                    {viewingAssessment.title} — {viewingSubject ? viewingSubject : 'Subjects'}
+                                </h2>
+                                <p className="text-xs text-[#5f6368] mt-0.5">{viewingAssessment.title}</p>
+                            </div>
+                            <button
+                                onClick={() => {
+                                    setShowSubjectsModal(false);
+                                    setViewingSubject(null);
+                                    setEditingStudentId(null);
+                                }}
+                                className="p-2 rounded-full hover:bg-[#f0f4f9] text-[#5f6368]"
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        <div className="p-6 overflow-y-auto flex-1">
+                            {!viewingSubject ? (
+                                <div className="space-y-2.5">
+                                    {addedSubjects.length === 0 ? (
+                                        <p className="text-xs text-[#5f6368] py-8 text-center">No subjects with marks added yet.</p>
+                                    ) : (
+                                        addedSubjects.map((subj) => (
+                                        <div
+                                            key={subj}
+                                            className="flex items-center justify-between p-3.5 rounded-2xl border border-[#e2e7ee] hover:bg-[#f8f9fa]"
+                                        >
+                                            <span className="text-sm font-medium text-[#1f1f1f]">{subj}</span>
+                                            <button
+                                                onClick={async () => {
+                                                    setViewingSubject(subj);
+                                                    setEditingStudentId(null);
+                                                    try {
+                                                        const data = await apiRequest<StudentExamMark[]>(
+                                                            `/api/v1/assessments/${viewingAssessment.id}/marks?subject=${encodeURIComponent(subj)}`
+                                                        );
+                                                        if (Array.isArray(data)) {
+                                                            setEditingMarks(data);
+                                                            return;
+                                                        }
+                                                    } catch {
+                                                        // fallback to existing editingMarks
+                                                    }
+                                                }}
+                                                className="px-3.5 py-1.5 rounded-full bg-[#e8f0fe] text-[#0b57d0] text-xs font-medium hover:bg-[#d2e3fc]"
+                                            >
+                                                See Marks →
+                                            </button>
+                                        </div>
+                                        ))
+                                    )}
+                                </div>
+                            ) : (
+                                <div>
+                                    <button
+                                        onClick={() => {
+                                            setViewingSubject(null);
+                                            setEditingStudentId(null);
+                                        }}
+                                        className="mb-4 text-xs text-[#0b57d0] font-medium hover:underline"
+                                    >
+                                        ← Back to Subjects
+                                    </button>
+                                    {editingMarks.length === 0 ? (
+                                        <p className="text-xs text-[#5f6368] py-8 text-center">No marks recorded for {viewingSubject} yet.</p>
+                                    ) : (
+                                        <table className="w-full text-left border-collapse">
+                                            <thead>
+                                                <tr className="border-b border-[#e2e7ee] text-[11px] font-semibold text-[#5f6368] uppercase">
+                                                    <th className="py-2.5 px-3">Student</th>
+                                                    <th className="py-2.5 px-3 text-right">Score (/100)</th>
+                                                    <th className="py-2.5 px-3 text-right">Action</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {editingMarks.map((m) => (
+                                                    <tr key={m.studentId} className="border-b border-[#f0f4f9] text-xs">
+                                                        <td className="py-2.5 px-3 text-[#1f1f1f] font-medium">{m.studentName}</td>
+                                                        <td className="py-2.5 px-3 text-right">
+                                                            {editingStudentId === m.studentId ? (
+                                                                <input
+                                                                    type="number"
+                                                                    min={0}
+                                                                    max={100}
+                                                                    value={editingScore}
+                                                                    onChange={(e) => setEditingScore(Number(e.target.value))}
+                                                                    className="w-20 px-2 py-1 border border-[#0b57d0] rounded-lg text-right text-xs"
+                                                                />
+                                                            ) : (
+                                                                <span className="font-semibold text-[#1f1f1f]">{m.marks ?? '—'}</span>
+                                                            )}
+                                                        </td>
+                                                        <td className="py-2.5 px-3 text-right">
+                                                            {editingStudentId === m.studentId ? (
+                                                                <button
+                                                                    onClick={async () => {
+                                                                        const scoreNum = Number(editingScore);
+                                                                        try {
+                                                                            await apiRequest(`/api/v1/assessments/${viewingAssessment.id}/marks`, {
+                                                                                method: 'PUT',
+                                                                                body: JSON.stringify({
+                                                                                    subject: viewingSubject,
+                                                                                    entries: [{ studentId: m.studentId, marks: scoreNum }],
+                                                                                }),
+                                                                            });
+                                                                            setEditingMarks((prev) =>
+                                                                                prev.map((item) =>
+                                                                                    item.studentId === m.studentId ? { ...item, marks: scoreNum } : item
+                                                                                )
+                                                                            );
+                                                                        } finally {
+                                                                            setEditingStudentId(null);
+                                                                        }
+                                                                    }}
+                                                                    className="px-2.5 py-1 rounded-full bg-[#0b57d0] text-white text-[11px] font-medium"
+                                                                >
+                                                                    Save
+                                                                </button>
+                                                            ) : (
+                                                                <button
+                                                                    onClick={() => {
+                                                                        setEditingStudentId(m.studentId);
+                                                                        setEditingScore(m.marks ?? 0);
+                                                                    }}
+                                                                    title="Edit mark"
+                                                                    className="p-1.5 rounded-full hover:bg-[#f0f4f9] text-[#5f6368]"
+                                                                >
+                                                                    ✎
+                                                                </button>
+                                                            )}
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }
