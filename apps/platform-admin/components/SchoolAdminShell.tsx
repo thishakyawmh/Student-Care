@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ConfirmationModal } from '@student-care/shared-ui';
+import { BackButton } from './BackButton';
 import {
     getSchoolToken,
     getStoredSchoolUser,
@@ -371,6 +372,9 @@ export const SchoolAdminShell: React.FC<SchoolAdminShellProps> = ({ children }) 
 
                 {/* Child Page Content */}
                 <main className="flex-1 p-6 md:p-8 max-w-[1500px] w-full mx-auto">
+                    <div className="mb-3">
+                        <BackButton onClick={() => window.history.back()} />
+                    </div>
                     {children}
                 </main>
             </div>
