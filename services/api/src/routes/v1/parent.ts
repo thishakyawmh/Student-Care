@@ -14,6 +14,9 @@ import {
     getParentMonthlyCalendar,
     getParentScanHistory,
 } from '../../modules/parent-portal/parent-attendance.service';
+import { z } from 'zod';
+import { getParentTermResults } from '../../modules/parent-portal/parent-results.service';
+import { getParentNotices } from '../../modules/parent-portal/parent-notices.service';
 
 const router = Router();
 
@@ -50,6 +53,28 @@ router.get(
     asyncHandler(async (req, res) => {
         const query = parseWithSchema(parentScanHistoryQuerySchema, req.query);
         const result = await getParentScanHistory(req, String(req.params.studentId), query);
+        sendSuccess(res, 200, result);
+    })
+);
+
+const schoolIdQuerySchema = z.object({
+    schoolId: z.string().trim().min(3).max(53),
+});
+
+router.get(
+    '/children/:studentId/results',
+    asyncHandler(async (req, res) => {
+        const { schoolId } = parseWithSchema(schoolIdQuerySchema, req.query);
+        const result = await getParentTermResults(req, String(req.params.studentId), schoolId);
+        sendSuccess(res, 200, result);
+    })
+);
+
+router.get(
+    '/children/:studentId/notices',
+    asyncHandler(async (req, res) => {
+        const { schoolId } = parseWithSchema(schoolIdQuerySchema, req.query);
+        const result = await getParentNotices(req, String(req.params.studentId), schoolId);
         sendSuccess(res, 200, result);
     })
 );
