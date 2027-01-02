@@ -6,6 +6,7 @@ export const STUDENT_STATUSES = ['ACTIVE', 'TRANSFERRED', 'SUSPENDED'] as const;
 export const listStudentsQuerySchema = z.object({
   search: z.string().trim().optional(),
   gradeId: z.string().uuid().optional(),
+  classStreamId: z.string().uuid().optional(),
   status: z.enum(STUDENT_STATUSES).optional(),
   page: z.coerce.number().int().min(1).optional().default(1),
   limit: z.coerce.number().int().min(1).max(100).optional().default(20),

@@ -94,21 +94,6 @@ export default function MarkEntryPage() {
 
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
-            <label className="text-xs font-medium text-[#444746]">Class:</label>
-            <select
-              value={selectedClass}
-              onChange={(e) => setSelectedClass(e.target.value)}
-              className="px-3.5 py-2 text-xs bg-white border border-[#e2e7ee] rounded-lg text-[#1f1f1f] focus:outline-none focus:border-[#0b57d0]"
-            >
-              {classStreams.map((cls) => (
-                <option key={cls.id} value={cls.id}>
-                  {cls.grade} - {cls.section}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex items-center gap-2">
             <label className="text-xs font-medium text-[#444746]">Subject:</label>
             <select
               value={selectedSubject}
