@@ -14,12 +14,19 @@ export const listStudentsQuerySchema = z.object({
 
 export const createStudentSchema = z.object({
   admissionNo: z.string().trim().min(2).max(50),
+  admissionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  mediumOfInstruction: z.string().trim().max(50).optional(),
   name: z.string().trim().min(2).max(150),
+  callingName: z.string().trim().max(100).optional(),
   gender: z.enum(STUDENT_GENDERS).optional(),
   dob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  birthCertNo: z.string().trim().max(100).optional(),
+  nationality: z.string().trim().max(80).optional(),
+  religion: z.string().trim().max(80).optional(),
   classStreamId: z.string().uuid().optional(),
-  rollNo: z.string().trim().max(20).optional(),
+  district: z.string().trim().max(100).optional(),
   address: z.string().trim().max(300).optional(),
+  temporaryAddress: z.string().trim().max(300).optional(),
   guardianName: z.string().trim().min(2).max(150).optional(),
   guardianPhone: z.string().trim().min(5).max(30).optional(),
   guardianNic: z.string().trim().min(5).max(20).optional(),
@@ -28,17 +35,23 @@ export const createStudentSchema = z.object({
 
 export const updateStudentSchema = z.object({
   name: z.string().trim().min(2).max(150).optional(),
+  admissionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  mediumOfInstruction: z.string().trim().max(50).optional(),
+  callingName: z.string().trim().max(100).optional(),
   gender: z.enum(STUDENT_GENDERS).optional(),
   dob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  birthCertNo: z.string().trim().max(100).optional(),
+  nationality: z.string().trim().max(80).optional(),
+  religion: z.string().trim().max(80).optional(),
   classStreamId: z.string().uuid().optional(),
-  rollNo: z.string().trim().max(20).optional(),
+  district: z.string().trim().max(100).optional(),
   address: z.string().trim().max(300).optional(),
+  temporaryAddress: z.string().trim().max(300).optional(),
   status: z.enum(STUDENT_STATUSES).optional(),
 });
 
 export const enrolStudentSchema = z.object({
   classStreamId: z.string().uuid(),
-  rollNo: z.string().trim().max(20).optional(),
 });
 
 export type ListStudentsQuery = z.infer<typeof listStudentsQuerySchema>;

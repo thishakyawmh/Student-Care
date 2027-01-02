@@ -25,6 +25,18 @@ export default function StudentsDirectoryPage() {
     const [newGuardianName, setNewGuardianName] = useState('');
     const [newGuardianPhone, setNewGuardianPhone] = useState('');
     const [newGuardianNic, setNewGuardianNic] = useState('');
+    const [newAdmissionDate, setNewAdmissionDate] = useState('');
+    const [newMedium, setNewMedium] = useState('Sinhala');
+    const [newCallingName, setNewCallingName] = useState('');
+    const [newGender, setNewGender] = useState<'MALE' | 'FEMALE'>('MALE');
+    const [newDob, setNewDob] = useState('');
+    const [newBirthCertNo, setNewBirthCertNo] = useState('');
+    const [newNationality, setNewNationality] = useState('Sri Lankan');
+    const [newReligion, setNewReligion] = useState('');
+    const [newDistrict, setNewDistrict] = useState('');
+    const [newAddress, setNewAddress] = useState('');
+    const [newTemporaryAddress, setNewTemporaryAddress] = useState('');
+    const [newGuardianRelation, setNewGuardianRelation] = useState('Father');
     const [formError, setFormError] = useState('');
     const [toastMessage, setToastMessage] = useState<string | null>(null);
     const [simulatingKey, setSimulatingKey] = useState<string | null>(null);
@@ -133,11 +145,21 @@ export default function StudentsDirectoryPage() {
                     body: JSON.stringify({
                         name: newName.trim(),
                         admissionNo: newAdmissionNo.trim().toUpperCase(),
-                        gender: 'MALE',
-                        dob: '2016-01-01',
+                        ...(newAdmissionDate ? { admissionDate: newAdmissionDate } : {}),
+                        ...(newMedium.trim() ? { mediumOfInstruction: newMedium.trim() } : {}),
+                        ...(newCallingName.trim() ? { callingName: newCallingName.trim() } : {}),
+                        gender: newGender,
+                        ...(newDob ? { dob: newDob } : {}),
+                        ...(newBirthCertNo.trim() ? { birthCertNo: newBirthCertNo.trim() } : {}),
+                        ...(newNationality.trim() ? { nationality: newNationality.trim() } : {}),
+                        ...(newReligion.trim() ? { religion: newReligion.trim() } : {}),
                         ...(selectedClassStreamId ? { classStreamId: selectedClassStreamId } : {}),
+                        ...(newDistrict.trim() ? { district: newDistrict.trim() } : {}),
+                        ...(newAddress.trim() ? { address: newAddress.trim() } : {}),
+                        ...(newTemporaryAddress.trim() ? { temporaryAddress: newTemporaryAddress.trim() } : {}),
                         guardianName: newGuardianName.trim(),
                         guardianPhone: newGuardianPhone.trim(),
+                        guardianRelation: newGuardianRelation,
                         ...(newGuardianNic.trim().length >= 5 ? { guardianNic: newGuardianNic.trim() } : {}),
                     }),
                 });
@@ -152,15 +174,15 @@ export default function StudentsDirectoryPage() {
             id: createdId,
             admissionNo: newAdmissionNo.trim().toUpperCase(),
             name: newName.trim(),
-            gender: 'MALE',
+            gender: newGender,
             grade: resolvedGrade,
             section: resolvedSection,
             rollNo: students.filter((s) => s.section === resolvedSection).length + 1,
-            dob: '2016-01-01',
+            dob: newDob,
             guardianName: newGuardianName.trim(),
             guardianPhone: newGuardianPhone.trim(),
-            guardianRelation: 'Guardian',
-            address: 'Colombo, Sri Lanka',
+            guardianRelation: newGuardianRelation,
+            address: newAddress.trim(),
             attendanceRate: 100,
             todayStatus: 'PRESENT',
             status: 'ACTIVE',
@@ -170,6 +192,18 @@ export default function StudentsDirectoryPage() {
         setShowAddModal(false);
         setNewName('');
         setNewAdmissionNo('');
+        setNewAdmissionDate('');
+        setNewMedium('Sinhala');
+        setNewCallingName('');
+        setNewGender('MALE');
+        setNewDob('');
+        setNewBirthCertNo('');
+        setNewNationality('Sri Lankan');
+        setNewReligion('');
+        setNewDistrict('');
+        setNewAddress('');
+        setNewTemporaryAddress('');
+        setNewGuardianRelation('Father');
         setNewGuardianName('');
         setNewGuardianPhone('');
         setNewGuardianNic('');
@@ -476,7 +510,7 @@ export default function StudentsDirectoryPage() {
                     <div
                         role="dialog"
                         aria-modal="true"
-                        className="bg-white rounded-[28px] border border-[#e2e7ee] w-full max-w-lg p-6 shadow-google-modal space-y-4"
+                        className="bg-white rounded-[28px] border border-[#e2e7ee] w-full max-w-3xl max-h-[90vh] overflow-y-auto p-6 shadow-google-modal space-y-4"
                     >
                         <div className="flex items-center justify-between pb-3 border-b border-[#e2e7ee]">
                             <h2 className="text-base font-medium text-[#1f1f1f]">Enroll New Student</h2>
@@ -494,74 +528,197 @@ export default function StudentsDirectoryPage() {
                             </p>
                         )}
 
-                        <form onSubmit={handleAddStudent} className="space-y-3">
-                            <InputField
-                                label="Full Student Name *"
-                                value={newName}
-                                onChange={(e) => setNewName(e.target.value)}
-                                placeholder="e.g., Kaveen Gunasekera"
-                            />
-
-                            <div className="grid grid-cols-2 gap-3">
-                                <InputField
-                                    label="Admission Number *"
-                                    value={newAdmissionNo}
-                                    onChange={(e) => setNewAdmissionNo(e.target.value)}
-                                    placeholder="e.g., AC-2022-5100"
-                                />
-
-                                <div className="flex flex-col gap-1.5">
-                                    <label className="text-xs font-medium text-[#444746]">Class Stream</label>
-                                    <select
-                                        value={selectedClassStreamId || newSection}
-                                        onChange={(e) => {
-                                            const val = e.target.value;
-                                            const found = classStreams.find((c) => c.id === val);
-                                            if (found) {
-                                                setSelectedClassStreamId(found.id);
-                                                setNewGrade(found.gradeName);
-                                                setNewSection(found.section);
-                                            } else {
-                                                setSelectedClassStreamId('');
-                                                setNewSection(val);
-                                            }
-                                        }}
-                                        className="px-3 py-2 text-xs bg-white border border-[#e2e7ee] rounded-lg text-[#1f1f1f] focus:outline-none focus:border-[#0b57d0] focus:ring-2 focus:ring-[#0b57d0]/20"
-                                    >
-                                        {classStreams.length > 0 ? (
-                                            classStreams.map((cls) => (
-                                                <option key={cls.id} value={cls.id}>
-                                                    {cls.gradeName} - {cls.section}
-                                                    {cls.classTeacherName ? ` (${cls.classTeacherName})` : ''}
-                                                </option>
-                                            ))
-                                        ) : (
-                                            <option value="">No class streams found</option>
-                                        )}
-                                    </select>
+                        <form onSubmit={handleAddStudent} className="space-y-4">
+                            {/* Section 1: Admission & Institutional Registration */}
+                            <div className="space-y-2.5">
+                                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#0b57d0]">
+                                    Admission &amp; Institutional Registration
+                                </h3>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                                    <InputField
+                                        label="Admission Number *"
+                                        value={newAdmissionNo}
+                                        onChange={(e) => setNewAdmissionNo(e.target.value)}
+                                        placeholder="e.g., AC-2026-5100"
+                                    />
+                                    <div className="flex flex-col gap-1.5">
+                                        <label className="text-xs font-medium text-[#444746]">Admission Date</label>
+                                        <input
+                                            type="date"
+                                            value={newAdmissionDate}
+                                            onChange={(e) => setNewAdmissionDate(e.target.value)}
+                                            className="px-3 py-2 text-xs bg-white border border-[#e2e7ee] rounded-lg text-[#1f1f1f] focus:outline-none focus:border-[#0b57d0] focus:ring-2 focus:ring-[#0b57d0]/20"
+                                        />
+                                    </div>
+                                    <div className="flex flex-col gap-1.5">
+                                        <label className="text-xs font-medium text-[#444746]">Class Stream</label>
+                                        <select
+                                            value={selectedClassStreamId || newSection}
+                                            onChange={(e) => {
+                                                const val = e.target.value;
+                                                const found = classStreams.find((c) => c.id === val);
+                                                if (found) {
+                                                    setSelectedClassStreamId(found.id);
+                                                    setNewGrade(found.gradeName);
+                                                    setNewSection(found.section);
+                                                } else {
+                                                    setSelectedClassStreamId('');
+                                                    setNewSection(val);
+                                                }
+                                            }}
+                                            className="px-3 py-2 text-xs bg-white border border-[#e2e7ee] rounded-lg text-[#1f1f1f] focus:outline-none focus:border-[#0b57d0] focus:ring-2 focus:ring-[#0b57d0]/20"
+                                        >
+                                            {classStreams.length > 0 ? (
+                                                classStreams.map((cls) => (
+                                                    <option key={cls.id} value={cls.id}>
+                                                        {cls.gradeName} - {cls.section}
+                                                        {cls.classTeacherName ? ` (${cls.classTeacherName})` : ''}
+                                                    </option>
+                                                ))
+                                            ) : (
+                                                <option value="">No class streams found</option>
+                                            )}
+                                        </select>
+                                    </div>
+                                    <div className="flex flex-col gap-1.5">
+                                        <label className="text-xs font-medium text-[#444746]">Medium of Instruction</label>
+                                        <select
+                                            value={newMedium}
+                                            onChange={(e) => setNewMedium(e.target.value)}
+                                            className="px-3 py-2 text-xs bg-white border border-[#e2e7ee] rounded-lg text-[#1f1f1f] focus:outline-none focus:border-[#0b57d0] focus:ring-2 focus:ring-[#0b57d0]/20"
+                                        >
+                                            <option value="Sinhala">Sinhala</option>
+                                            <option value="English">English</option>
+                                            <option value="Tamil">Tamil</option>
+                                        </select>
+                                    </div>
                                 </div>
                             </div>
 
-                            <InputField
-                                label="Primary Guardian Full Name *"
-                                value={newGuardianName}
-                                onChange={(e) => setNewGuardianName(e.target.value)}
-                                placeholder="e.g., Samantha Gunasekera"
-                            />
+                            {/* Section 2: Student Personal Information */}
+                            <div className="space-y-2.5 pt-2 border-t border-[#e2e7ee]">
+                                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#0b57d0]">
+                                    Student Personal Information
+                                </h3>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                                    <InputField
+                                        label="Student Full Name *"
+                                        value={newName}
+                                        onChange={(e) => setNewName(e.target.value)}
+                                        placeholder="e.g., Kaveen Gunasekera"
+                                    />
+                                    <InputField
+                                        label="Calling Name"
+                                        value={newCallingName}
+                                        onChange={(e) => setNewCallingName(e.target.value)}
+                                        placeholder="e.g., Kaveen"
+                                    />
+                                    <div className="flex flex-col gap-1.5">
+                                        <label className="text-xs font-medium text-[#444746]">Date of Birth</label>
+                                        <input
+                                            type="date"
+                                            value={newDob}
+                                            onChange={(e) => setNewDob(e.target.value)}
+                                            className="px-3 py-2 text-xs bg-white border border-[#e2e7ee] rounded-lg text-[#1f1f1f] focus:outline-none focus:border-[#0b57d0] focus:ring-2 focus:ring-[#0b57d0]/20"
+                                        />
+                                    </div>
+                                    <div className="flex flex-col gap-1.5">
+                                        <label className="text-xs font-medium text-[#444746]">Gender</label>
+                                        <select
+                                            value={newGender}
+                                            onChange={(e) => setNewGender(e.target.value === 'FEMALE' ? 'FEMALE' : 'MALE')}
+                                            className="px-3 py-2 text-xs bg-white border border-[#e2e7ee] rounded-lg text-[#1f1f1f] focus:outline-none focus:border-[#0b57d0] focus:ring-2 focus:ring-[#0b57d0]/20"
+                                        >
+                                            <option value="MALE">Male</option>
+                                            <option value="FEMALE">Female</option>
+                                        </select>
+                                    </div>
+                                    <InputField
+                                        label="Birth Certificate Reg No"
+                                        value={newBirthCertNo}
+                                        onChange={(e) => setNewBirthCertNo(e.target.value)}
+                                        placeholder="e.g., BC-2016-12345"
+                                    />
+                                    <InputField
+                                        label="Nationality"
+                                        value={newNationality}
+                                        onChange={(e) => setNewNationality(e.target.value)}
+                                        placeholder="e.g., Sri Lankan"
+                                    />
+                                    <InputField
+                                        label="Religion"
+                                        value={newReligion}
+                                        onChange={(e) => setNewReligion(e.target.value)}
+                                        placeholder="e.g., Buddhism"
+                                    />
+                                </div>
+                            </div>
 
-                            <div className="grid grid-cols-2 gap-3">
-                                <InputField
-                                    label="Guardian Contact Phone *"
-                                    value={newGuardianPhone}
-                                    onChange={(e) => setNewGuardianPhone(e.target.value)}
-                                    placeholder="+94 77 123 4567"
-                                />
-                                <InputField
-                                    label="Guardian NIC (for Parent App Link)"
-                                    value={newGuardianNic}
-                                    onChange={(e) => setNewGuardianNic(e.target.value)}
-                                    placeholder="e.g., 197812345678"
-                                />
+                            {/* Section 3: Residential & Geographical Information */}
+                            <div className="space-y-2.5 pt-2 border-t border-[#e2e7ee]">
+                                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#0b57d0]">
+                                    Residential &amp; Geographical Information
+                                </h3>
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                    <InputField
+                                        label="Administrative District"
+                                        value={newDistrict}
+                                        onChange={(e) => setNewDistrict(e.target.value)}
+                                        placeholder="e.g., Colombo"
+                                    />
+                                    <InputField
+                                        label="Permanent Address"
+                                        value={newAddress}
+                                        onChange={(e) => setNewAddress(e.target.value)}
+                                        placeholder="e.g., No. 12, Colombo 07"
+                                    />
+                                    <InputField
+                                        label="Temporary / Current Address"
+                                        value={newTemporaryAddress}
+                                        onChange={(e) => setNewTemporaryAddress(e.target.value)}
+                                        placeholder="Same as permanent if blank"
+                                    />
+                                </div>
+                            </div>
+
+                            {/* Section 4: Primary Guardian Information */}
+                            <div className="space-y-2.5 pt-2 border-t border-[#e2e7ee]">
+                                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#0b57d0]">
+                                    Primary Guardian Information
+                                </h3>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                                    <InputField
+                                        label="Primary Guardian Full Name *"
+                                        value={newGuardianName}
+                                        onChange={(e) => setNewGuardianName(e.target.value)}
+                                        placeholder="e.g., Samantha Gunasekera"
+                                    />
+                                    <div className="flex flex-col gap-1.5">
+                                        <label className="text-xs font-medium text-[#444746]">Relationship</label>
+                                        <select
+                                            value={newGuardianRelation}
+                                            onChange={(e) => setNewGuardianRelation(e.target.value)}
+                                            className="px-3 py-2 text-xs bg-white border border-[#e2e7ee] rounded-lg text-[#1f1f1f] focus:outline-none focus:border-[#0b57d0] focus:ring-2 focus:ring-[#0b57d0]/20"
+                                        >
+                                            <option value="Father">Father</option>
+                                            <option value="Mother">Mother</option>
+                                            <option value="Guardian">Guardian</option>
+                                            <option value="Other">Other</option>
+                                        </select>
+                                    </div>
+                                    <InputField
+                                        label="Guardian Contact Phone *"
+                                        value={newGuardianPhone}
+                                        onChange={(e) => setNewGuardianPhone(e.target.value)}
+                                        placeholder="+94 77 123 4567"
+                                    />
+                                    <InputField
+                                        label="Guardian NIC (Parent App Link)"
+                                        value={newGuardianNic}
+                                        onChange={(e) => setNewGuardianNic(e.target.value)}
+                                        placeholder="e.g., 197812345678"
+                                    />
+                                </div>
                             </div>
 
                             <div className="pt-4 border-t border-[#e2e7ee] flex items-center justify-end gap-2.5">
