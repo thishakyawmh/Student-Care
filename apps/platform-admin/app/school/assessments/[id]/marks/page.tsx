@@ -3,18 +3,19 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { BackButton } from '@/components/BackButton';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { apiRequest } from '@/lib/school-api-client';
 import { ClassStream, StudentExamMark } from '@/lib/types/school-types';
 
 export default function MarkEntryPage() {
+  const router = useRouter();
   const params = useParams<{ id: string }>();
   const assessmentId = params?.id ?? '';
 
   const [classStreams, setClassStreams] = useState<ClassStream[]>([]);
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedSubject, setSelectedSubject] = useState('');
-  const [marksList, setMarksList] = useState<StudentExamMark[]>([]);
+  const [marksList, setMarksList] = useState<Array<Omit<StudentExamMark, 'marks'> & { marks: number | '' }>>([]);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [warningMessage, setWarningMessage] = useState<string | null>(null);
 
@@ -43,7 +44,7 @@ export default function MarkEntryPage() {
               studentId: s.id,
               studentName: s.name,
               admissionNo: s.admissionNo,
-              marks: 0,
+              marks: '',
               gradeLetter: 'F',
             }))
           );
@@ -53,8 +54,16 @@ export default function MarkEntryPage() {
   }, [selectedClass]);
 
   const updateScore = (index: number, value: string) => {
+    if (value.trim() === '') {
+      setMarksList((prev) => {
+        const copy = [...prev];
+        copy[index] = { ...copy[index], marks: '' };
+        return copy;
+      });
+      return;
+    }
     const num = Number(value);
-    const validScore = Number.isNaN(num) ? 0 : Math.max(0, Math.min(100, num));
+    const validScore = Number.isNaN(num) ? '' : Math.max(0, Math.min(100, num));
     setMarksList((prev) => {
       const copy = [...prev];
       copy[index] = { ...copy[index], marks: validScore };
@@ -67,19 +76,29 @@ export default function MarkEntryPage() {
       setWarningMessage('Please select a subject before saving mark records.');
       return;
     }
+    const entriesToSave = marksList
+      .filter((m) => m.marks !== '')
+      .map((m) => ({
+        studentId: m.studentId,
+        marks: Number(m.marks),
+      }));
+    if (entriesToSave.length === 0) {
+      setWarningMessage('Please enter at least one student mark before saving.');
+      return;
+    }
     setWarningMessage(null);
     try {
       await apiRequest(`/api/v1/assessments/${encodeURIComponent(assessmentId)}/marks`, {
         method: 'PUT',
         body: JSON.stringify({
           subject: selectedSubject,
-          entries: marksList.map((m) => ({
-            studentId: m.studentId,
-            marks: m.marks,
-          })),
+          entries: entriesToSave,
         }),
       });
-      setSavedMessage(`Saved ${marksList.length} mark records for ${selectedSubject}.`);
+      setSavedMessage(`Saved ${entriesToSave.length} mark records for ${selectedSubject}.`);
+      setTimeout(() => {
+        router.push('/school/assessments');
+      }, 600);
     } catch (err) {
       setWarningMessage(err instanceof Error ? err.message : 'Failed to save marks.');
     }
@@ -131,12 +150,12 @@ export default function MarkEntryPage() {
       )}
 
       {savedMessage && (
-        <div className="p-3.5 bg-[#d3e3fd] text-[#041e49] text-xs font-medium rounded-2xl border border-[#c2d7fa] flex items-center justify-between">
+        <div className="p-3.5 bg-[#e6f4ea] text-[#137333] text-xs font-medium rounded-2xl border border-[#ceead6] flex items-center justify-between">
           <span>{savedMessage}</span>
           <button
             type="button"
             onClick={() => setSavedMessage(null)}
-            className="text-[#0b57d0]"
+            className="text-[#137333]"
           >
             ✕
           </button>
@@ -174,6 +193,7 @@ export default function MarkEntryPage() {
                       min={0}
                       max={100}
                       step="0.01"
+                      placeholder="Max 100"
                       value={student.marks}
                       onChange={(e) => updateScore(idx, e.target.value)}
                       className="w-24 px-3 py-1.5 text-xs bg-white border border-[#e2e7ee] rounded-lg text-[#1f1f1f] focus:outline-none focus:border-[#0b57d0]"
