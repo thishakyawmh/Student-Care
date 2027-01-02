@@ -16,6 +16,7 @@ import { devicesAdminRouter, deviceGateRouter } from './routes/v1/devices';
 import attendanceRoutes from './routes/v1/attendance';
 import noticesRoutes from './routes/v1/notices';
 import reportsRoutes from './routes/v1/reports';
+import parentRoutes from './routes/v1/parent';
 
 export function createApp(): Application {
   const app = express();
@@ -45,6 +46,7 @@ export function createApp(): Application {
   app.use('/api/v1/attendance', attendanceRoutes);
   app.use('/api/v1/notices', noticesRoutes);
   app.use('/api/v1/reports', reportsRoutes);
+  app.use('/api/v1/parent', parentRoutes);
 
   // Catch 404
   app.use(notFoundHandler);
