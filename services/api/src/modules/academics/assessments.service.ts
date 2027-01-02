@@ -18,6 +18,7 @@ export const createAssessmentSchema = z.object({
 });
 
 export const upsertMarksSchema = z.object({
+  subject: z.string().trim().min(1).max(100).optional().default('General'),
   entries: z
     .array(
       z.object({
@@ -30,7 +31,15 @@ export const upsertMarksSchema = z.object({
     .min(1),
 });
 
+export const updateAssessmentSchema = z.object({
+  title: z.string().trim().min(2).max(150).optional(),
+  term: z.enum(ASSESSMENT_TERMS).optional(),
+  subject: z.string().trim().min(2).max(100).optional(),
+  maxMarks: z.number().positive().max(1000).optional(),
+});
+
 export type CreateAssessmentInput = z.infer<typeof createAssessmentSchema>;
+export type UpdateAssessmentInput = z.infer<typeof updateAssessmentSchema>;
 export type UpsertMarksInput = z.infer<typeof upsertMarksSchema>;
 
 function computeGradeLetter(marks: number, maxMarks: number): (typeof GRADE_LETTERS)[number] {
@@ -195,6 +204,12 @@ export async function upsertAssessmentMarks(
     }
 
     const maxMarks = Number(assessmentRes.rows[0].max_marks);
+    if (input.subject && input.subject !== 'General' && input.subject !== 'All Subjects') {
+      await client.query(
+        'UPDATE assessments SET subject = $1, updated_at = NOW() WHERE id = $2',
+        [input.subject, assessmentId]
+      );
+    }
     const saved = [];
 
     for (const entry of input.entries) {
@@ -223,5 +238,109 @@ export async function upsertAssessmentMarks(
     }
 
     return saved;
+  });
+}
+
+export async function updateAssessment(
+  req: Request,
+  assessmentId: string,
+  input: UpdateAssessmentInput
+) {
+  return withRequestTenant(req, async (client) => {
+    const sets: string[] = [];
+    const params: unknown[] = [];
+    let idx = 1;
+
+    if (input.title !== undefined) {
+      sets.push(`title = $${idx++}`);
+      params.push(input.title);
+    }
+    if (input.term !== undefined) {
+      sets.push(`term = $${idx++}`);
+      params.push(input.term);
+    }
+    if (input.subject !== undefined) {
+      sets.push(`subject = $${idx++}`);
+      params.push(input.subject);
+    }
+    if (input.maxMarks !== undefined) {
+      sets.push(`max_marks = $${idx++}`);
+      params.push(input.maxMarks);
+    }
+
+    if (sets.length === 0) {
+      throw createHttpError(400, 'NO_UPDATES', 'No fields provided to update');
+    }
+
+    params.push(assessmentId);
+    const result = await client.query(
+      `UPDATE assessments
+       SET ${sets.join(', ')}, updated_at = NOW()
+       WHERE id = $${idx}
+       RETURNING id, title, term, subject, max_marks::float AS "maxMarks", published`,
+      params
+    );
+
+    if (result.rows.length === 0) {
+      throw createHttpError(404, 'ASSESSMENT_NOT_FOUND', 'Assessment not found');
+    }
+
+    return result.rows[0];
+  });
+}
+
+export async function deleteAssessment(req: Request, assessmentId: string) {
+  return withRequestTenant(req, async (client) => {
+    await client.query('DELETE FROM assessment_marks WHERE assessment_id = $1', [assessmentId]);
+    const result = await client.query(
+      'DELETE FROM assessments WHERE id = $1 RETURNING id, title',
+      [assessmentId]
+    );
+
+    if (result.rows.length === 0) {
+      throw createHttpError(404, 'ASSESSMENT_NOT_FOUND', 'Assessment not found');
+    }
+
+    return result.rows[0];
+  });
+}
+
+export async function getAssessmentSubjects(req: Request, assessmentId: string) {
+  return withRequestTenant(req, async (client) => {
+    const result = await client.query<{ subject: string }>(
+      `SELECT DISTINCT a.subject
+       FROM assessments a
+       JOIN assessment_marks am ON am.assessment_id = a.id
+       WHERE a.id = $1
+       ORDER BY a.subject ASC`,
+      [assessmentId]
+    );
+    return result.rows.map((r) => r.subject);
+  });
+}
+
+export async function getAssessmentMarksBySubject(
+  req: Request,
+  assessmentId: string,
+  subject: string
+) {
+  return withRequestTenant(req, async (client) => {
+    const result = await client.query(
+      `SELECT am.student_id AS "studentId",
+              s.name AS "studentName",
+              s.admission_no AS "admissionNo",
+              am.marks::float AS marks,
+              am.grade_letter AS "gradeLetter",
+              am.remarks
+       FROM assessment_marks am
+       JOIN assessments a ON a.id = am.assessment_id
+       JOIN students s ON s.id = am.student_id
+       WHERE am.assessment_id = $1
+         AND a.subject = $2
+         AND (a.class_stream_id IS NULL OR s.class_stream_id = a.class_stream_id)
+       ORDER BY s.name ASC`,
+      [assessmentId, subject]
+    );
+    return result.rows;
   });
 }

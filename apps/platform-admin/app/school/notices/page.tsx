@@ -8,6 +8,11 @@ import { apiRequest, getSchoolToken, getStoredSchoolUser } from '@/lib/school-ap
 export default function SchoolNoticesPage() {
     const [notices, setNotices] = useState<SchoolNoticeItem[]>([]);
     const [showComposeModal, setShowComposeModal] = useState(false);
+    const [showEditModal, setShowEditModal] = useState(false);
+    const [editingNotice, setEditingNotice] = useState<SchoolNoticeItem | null>(null);
+    const [editTitle, setEditTitle] = useState('');
+    const [editContent, setEditContent] = useState('');
+    const [editPriority, setEditPriority] = useState<'NORMAL' | 'URGENT' | 'EMERGENCY'>('NORMAL');
     const [toastMessage, setToastMessage] = useState<string | null>(null);
 
     // New circular form
@@ -145,6 +150,50 @@ export default function SchoolNoticesPage() {
                 </div>
             ),
         },
+        {
+            key: 'actions',
+            header: 'Actions',
+            align: 'right',
+            render: (n) => (
+                <div className="flex items-center justify-end gap-1.5">
+                    <button
+                        type="button"
+                        title="Edit Notice"
+                        onClick={() => {
+                            setEditingNotice(n);
+                            setEditTitle(n.title);
+                            setEditContent(n.content);
+                            setEditPriority(n.priority);
+                            setShowEditModal(true);
+                        }}
+                        className="p-1.5 text-[#444746] hover:text-[#0b57d0] hover:bg-[#d3e3fd]/50 rounded-full transition-colors"
+                    >
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                        </svg>
+                    </button>
+                    <button
+                        type="button"
+                        title="Delete Notice"
+                        onClick={async () => {
+                            if (!confirm(`Delete "${n.title}"?`)) return;
+                            try {
+                                await apiRequest(`/api/v1/notices/${n.id}`, { method: 'DELETE' });
+                                setNotices((prev) => prev.filter((item) => item.id !== n.id));
+                                setToastMessage('Circular deleted.');
+                            } catch {
+                                setToastMessage('Failed to delete circular.');
+                            }
+                        }}
+                        className="p-1.5 text-[#444746] hover:text-[#b3261e] hover:bg-[#fce8e6] rounded-full transition-colors"
+                    >
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                    </button>
+                </div>
+            ),
+        },
     ];
 
     return (
@@ -180,6 +229,104 @@ export default function SchoolNoticesPage() {
                 keyExtractor={(item) => item.id}
                 emptyMessage="No circulars have been published yet."
             />
+
+            {/* Edit Modal */}
+            {showEditModal && editingNotice && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm"
+                    onClick={(e) => {
+                        if (e.target === e.currentTarget) setShowEditModal(false);
+                    }}
+                >
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        className="bg-white rounded-[28px] border border-[#e2e7ee] w-full max-w-lg p-6 shadow-google-modal space-y-4"
+                    >
+                        <div className="flex items-center justify-between pb-3 border-b border-[#e2e7ee]">
+                            <h2 className="text-base font-medium text-[#1f1f1f]">Edit School Circular</h2>
+                            <button
+                                onClick={() => setShowEditModal(false)}
+                                className="text-[#444746] hover:text-[#1f1f1f]"
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        <form
+                            onSubmit={async (e) => {
+                                e.preventDefault();
+                                try {
+                                    await apiRequest(`/api/v1/notices/${editingNotice.id}`, {
+                                        method: 'PATCH',
+                                        body: JSON.stringify({
+                                            title: editTitle.trim(),
+                                            body: editContent.trim(),
+                                            priority: editPriority,
+                                        }),
+                                    });
+                                    setNotices((prev) =>
+                                        prev.map((item) =>
+                                            item.id === editingNotice.id
+                                                ? { ...item, title: editTitle.trim(), content: editContent.trim(), priority: editPriority }
+                                                : item
+                                        )
+                                    );
+                                    setToastMessage('Circular updated.');
+                                    setShowEditModal(false);
+                                } catch {
+                                    setToastMessage('Failed to update circular.');
+                                }
+                            }}
+                            className="space-y-4"
+                        >
+                            <InputField
+                                label="Circular Title *"
+                                value={editTitle}
+                                onChange={(e) => setEditTitle(e.target.value)}
+                                required
+                            />
+                            <div>
+                                <label className="block text-xs font-medium text-[#444746] mb-1">Details *</label>
+                                <textarea
+                                    rows={4}
+                                    required
+                                    value={editContent}
+                                    onChange={(e) => setEditContent(e.target.value)}
+                                    className="w-full px-3.5 py-2.5 border border-[#e2e7ee] rounded-2xl text-sm focus:outline-none focus:border-[#0b57d0]"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-medium text-[#444746] mb-1">Priority</label>
+                                <select
+                                    value={editPriority}
+                                    onChange={(e) => setEditPriority(e.target.value as 'NORMAL' | 'URGENT' | 'EMERGENCY')}
+                                    className="w-full px-3.5 py-2.5 border border-[#e2e7ee] rounded-2xl text-sm bg-white"
+                                >
+                                    <option value="NORMAL">Normal</option>
+                                    <option value="URGENT">Urgent</option>
+                                    <option value="EMERGENCY">Emergency</option>
+                                </select>
+                            </div>
+                            <div className="flex justify-end gap-2 pt-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowEditModal(false)}
+                                    className="px-4 py-2 border border-[#e2e7ee] text-[#1f1f1f] text-xs font-medium rounded-full hover:bg-[#f0f4f9]"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    className="px-4 py-2 bg-[#0b57d0] text-white text-xs font-medium rounded-full hover:bg-[#0842a0]"
+                                >
+                                    Save Changes
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
 
             {/* Compose Modal */}
             {showComposeModal && (
