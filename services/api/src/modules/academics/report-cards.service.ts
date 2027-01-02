@@ -49,7 +49,12 @@ export async function getStudentReportCard(
               a.max_marks::float AS "maxMarks",
               am.marks::float AS marks,
               am.grade_letter AS "gradeLetter",
-              am.remarks
+              am.remarks,
+              (
+                SELECT ROUND(AVG(all_am.marks)::numeric, 1)::float
+                FROM assessment_marks all_am
+                WHERE all_am.assessment_id = a.id
+              ) AS "classAvg"
        FROM assessment_marks am
        JOIN assessments a ON a.id = am.assessment_id
        WHERE am.student_id = $1 AND a.published = TRUE ${termFilter}

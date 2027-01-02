@@ -22,7 +22,14 @@ export interface FingerprintScanRecord {
 }
 
 export default function DailyAttendancePage() {
-    const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
+    const [selectedDate, setSelectedDate] = useState(() =>
+        new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Colombo',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+        }).format(new Date())
+    );
     const [records, setRecords] = useState<FingerprintScanRecord[]>([]);
     const [search, setSearch] = useState('');
     const [selectedRecordForAdjustment, setSelectedRecordForAdjustment] = useState<FingerprintScanRecord | null>(null);
@@ -36,34 +43,53 @@ export default function DailyAttendancePage() {
 
     useEffect(() => {
         if (!getSchoolToken()) return;
-        apiRequest<Array<{ id: string; studentId: string; rollNo?: number | string; admissionNo: string; studentName: string; gradeName?: string; section?: string; status?: 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED'; firstInAt?: string | null; lastOutAt?: string | null; attendanceDate?: string; deviceName?: string }>>(
-            `/api/v1/attendance/daily?date=${encodeURIComponent(selectedDate)}`
+        type DailyRow = {
+            id?: string;
+            attendanceId?: string | null;
+            studentId: string;
+            rollNo?: number | string;
+            admissionNo: string;
+            studentName: string;
+            gradeName?: string;
+            section?: string;
+            status?: 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED';
+            source?: string;
+            firstInAt?: string | null;
+            lastOutAt?: string | null;
+            attendanceDate?: string;
+            deviceName?: string;
+        };
+        apiRequest<{ date?: string; records?: DailyRow[] } | DailyRow[]>(
+            `/api/v1/attendance/daily?date=${encodeURIComponent(selectedDate)}&limit=500`
         )
-            .then((rows) => {
-                if (Array.isArray(rows)) {
-                    setRecords(
-                        rows.map((r, idx) => ({
-                            id: r.id,
-                            studentId: r.studentId,
-                            rollNo: Number(r.rollNo) || idx + 1,
-                            admissionNo: r.admissionNo,
-                            name: r.studentName,
-                            grade: r.gradeName || 'Grade',
-                            section: r.section || '-',
-                            status: r.status || 'PRESENT',
-                            arrivalTime: r.firstInAt
-                                ? new Date(r.firstInAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
-                                : 'No Scan',
-                            arrivalNotified: Boolean(r.firstInAt),
-                            departureTime: r.lastOutAt
-                                ? new Date(r.lastOutAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
-                                : null,
-                            departureNotified: Boolean(r.lastOutAt),
-                            date: r.attendanceDate?.slice(0, 10) || selectedDate,
-                            terminal: r.deviceName || 'Gate Reader',
-                        }))
-                    );
-                }
+            .then((data) => {
+                const rows = Array.isArray(data) ? data : (data?.records ?? []);
+                setRecords(
+                    rows.map((r, idx) => ({
+                        id: r.attendanceId || r.id || r.studentId,
+                        studentId: r.studentId,
+                        rollNo: Number(r.rollNo) || idx + 1,
+                        admissionNo: r.admissionNo,
+                        name: r.studentName,
+                        grade: r.gradeName || 'Grade',
+                        section: r.section || '-',
+                        status: r.status || 'ABSENT',
+                        arrivalTime: r.firstInAt
+                            ? new Date(r.firstInAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+                            : r.status === 'ABSENT'
+                            ? 'Absent'
+                            : 'Roll Call',
+                        arrivalNotified: Boolean(r.firstInAt),
+                        departureTime: r.lastOutAt
+                            ? new Date(r.lastOutAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+                            : null,
+                        departureNotified: Boolean(r.lastOutAt),
+                        date: r.attendanceDate?.slice(0, 10) || selectedDate,
+                        terminal:
+                            r.deviceName ||
+                            (r.source === 'BIOMETRIC' ? 'Gate Reader' : r.source === 'ROLL_CALL' ? 'Class Roll Call' : 'Manual Entry'),
+                    }))
+                );
             })
             .catch(() => {
                 setRecords([]);
@@ -137,8 +163,10 @@ export default function DailyAttendancePage() {
         setTimeout(() => setToastMessage(null), 3500);
     };
 
-    const presentCount = dateRecords.length;
-    const currentlyInSchoolCount = dateRecords.filter((r) => !r.departureTime).length;
+    const presentCount = dateRecords.filter((r) => r.status === 'PRESENT' || r.status === 'LATE').length;
+    const currentlyInSchoolCount = dateRecords.filter(
+        (r) => (r.status === 'PRESENT' || r.status === 'LATE') && !r.departureTime
+    ).length;
 
     return (
         <div className="space-y-6">

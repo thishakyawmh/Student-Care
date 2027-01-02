@@ -8,6 +8,7 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "db:seed:control": "tsx src/database/seed-control.ts",
+    "db:seed:all": "tsx src/database/seed-all-schools.ts",
     "test": "vitest run",
     "type-check": "tsc --noEmit"
   },

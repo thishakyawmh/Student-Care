@@ -7,22 +7,57 @@ import { apiRequest, getSchoolToken } from '@/lib/school-api-client';
 export default function SchoolReportsPage() {
     const [selectedTerm, setSelectedTerm] = useState('Term 1');
     const [attendanceRateLabel, setAttendanceRateLabel] = useState('—');
+    const [attendanceSubLabel, setAttendanceSubLabel] = useState('Live school attendance records');
     const [academicPassLabel, setAcademicPassLabel] = useState('—');
+    const [academicSubLabel, setAcademicSubLabel] = useState('Published assessment averages');
+    const [guardianLinkageLabel, setGuardianLinkageLabel] = useState('—');
+    const [guardianSubLabel, setGuardianSubLabel] = useState('Registered caregiver records');
     const [toastMessage, setToastMessage] = useState<string | null>(null);
 
     useEffect(() => {
         if (!getSchoolToken()) return;
-        const today = new Date().toISOString().slice(0, 10);
-        const from = `${today.slice(0, 8)}01`;
+        const today = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Colombo',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+        }).format(new Date());
+        const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
         Promise.allSettled([
-            apiRequest<{ overallAttendanceRate?: number }>(`/api/v1/reports/attendance-summary?from=${from}&to=${today}`),
-            apiRequest<{ passRate?: number }>('/api/v1/reports/academic-summary'),
-        ]).then(([att, acad]) => {
-            if (att.status === 'fulfilled' && typeof att.value?.overallAttendanceRate === 'number') {
-                setAttendanceRateLabel(`${att.value.overallAttendanceRate.toFixed(1)}%`);
+            apiRequest<{
+                summary?: {
+                    overall?: { attendanceRate?: number | string; presentCount?: number; lateCount?: number; totalRecords?: number };
+                };
+            }>(`/api/v1/reports/attendance-summary?from=${thirtyDaysAgo}&to=${today}`),
+            apiRequest<{
+                summary?: {
+                    rows?: Array<{ marksCount?: number; averagePercentage?: number | string }>;
+                };
+            }>('/api/v1/reports/academic-summary'),
+            apiRequest<Array<{ id: string }>>('/api/v1/students?limit=500'),
+            apiRequest<Array<{ id: string; appLinked?: boolean }>>('/api/v1/guardians'),
+        ]).then(([att, acad, stuRes, grdRes]) => {
+            if (att.status === 'fulfilled' && att.value?.summary?.overall) {
+                const ov = att.value.summary.overall;
+                const rate = Number(ov.attendanceRate ?? 0);
+                setAttendanceRateLabel(`${rate.toFixed(1)}%`);
+                setAttendanceSubLabel(`${(ov.presentCount ?? 0) + (ov.lateCount ?? 0)} / ${ov.totalRecords ?? 0} daily records`);
             }
-            if (acad.status === 'fulfilled' && typeof acad.value?.passRate === 'number') {
-                setAcademicPassLabel(`${acad.value.passRate.toFixed(1)}%`);
+            if (acad.status === 'fulfilled' && Array.isArray(acad.value?.summary?.rows)) {
+                const rows = acad.value.summary.rows.filter((r) => Number(r.marksCount ?? 0) > 0);
+                if (rows.length > 0) {
+                    const avgPct = rows.reduce((sum, r) => sum + Number(r.averagePercentage ?? 0), 0) / rows.length;
+                    const totalMarks = rows.reduce((sum, r) => sum + Number(r.marksCount ?? 0), 0);
+                    setAcademicPassLabel(`${avgPct.toFixed(1)}%`);
+                    setAcademicSubLabel(`Across ${totalMarks} graded entries`);
+                }
+            }
+            if (grdRes.status === 'fulfilled' && Array.isArray(grdRes.value)) {
+                const totalGrd = grdRes.value.length;
+                const totalStu = stuRes.status === 'fulfilled' && Array.isArray(stuRes.value) ? stuRes.value.length : totalGrd;
+                const pct = totalStu > 0 ? Math.min(100, Math.round((totalGrd / totalStu) * 1000) / 10) : 0;
+                setGuardianLinkageLabel(`${pct}%`);
+                setGuardianSubLabel(`${totalGrd} verified guardians on file`);
             }
         });
     }, []);
@@ -75,22 +110,19 @@ export default function SchoolReportsPage() {
             {/* Summary KPI Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <StatCard
-                    title="Term 1 Attendance Rate"
+                    title="30-Day Attendance Rate"
                     value={attendanceRateLabel}
-                    subtitle="Target: > 92.0% met"
-                    trend={{ value: '+1.2% YoY', isPositive: true }}
+                    subtitle={attendanceSubLabel}
                 />
                 <StatCard
-                    title="Distinction Rate (A & B)"
+                    title="Academic Mean Score"
                     value={academicPassLabel}
-                    subtitle="312 of 420 Grade 4 students"
-                    trend={{ value: 'Above zonal average', isPositive: true }}
+                    subtitle={academicSubLabel}
                 />
                 <StatCard
-                    title="Guardian App Linkage"
-                    value="98.5%"
-                    subtitle="3,398 registered accounts"
-                    trend={{ value: '+120 new parents', isPositive: true }}
+                    title="Guardian Coverage"
+                    value={guardianLinkageLabel}
+                    subtitle={guardianSubLabel}
                 />
             </div>
 

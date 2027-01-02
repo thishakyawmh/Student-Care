@@ -11,6 +11,7 @@ import {
 } from '../../modules/students/students.schema';
 import {
   createStudent,
+  deleteStudent,
   enrolStudent,
   getStudentById,
   listStudents,
@@ -63,6 +64,14 @@ router.post(
     const input = parseWithSchema(enrolStudentSchema, req.body);
     const enrolled = await enrolStudent(req, String(req.params.id), input);
     sendSuccess(res, 200, enrolled);
+  })
+);
+
+router.delete(
+  '/:id',
+  asyncHandler(async (req, res) => {
+    const result = await deleteStudent(req, String(req.params.id));
+    sendSuccess(res, 200, result);
   })
 );
 

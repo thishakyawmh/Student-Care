@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
-import { DataTable, Column, StatusChip, InputField } from '@student-care/shared-ui';
+import { DataTable, Column, StatusChip, InputField, ConfirmationModal } from '@student-care/shared-ui';
 import { StudentRecord } from '@/lib/types/school-types';
 import { apiRequest, getSchoolToken } from '@/lib/school-api-client';
 
@@ -28,11 +28,13 @@ export default function StudentsDirectoryPage() {
     const [formError, setFormError] = useState('');
     const [toastMessage, setToastMessage] = useState<string | null>(null);
     const [simulatingKey, setSimulatingKey] = useState<string | null>(null);
+    const [deleteTarget, setDeleteTarget] = useState<StudentRecord | null>(null);
+    const [isDeleting, setIsDeleting] = useState(false);
 
     useEffect(() => {
         if (!getSchoolToken()) return;
         Promise.allSettled([
-            apiRequest<Array<{ id: string; admissionNo: string; name: string; gender?: string; gradeName?: string; section?: string; rollNo?: number | string; dob?: string; guardianName?: string; guardianPhone?: string; todayStatus?: string; status?: string }>>('/api/v1/students?limit=500'),
+            apiRequest<Array<{ id: string; admissionNo: string; name: string; gender?: string; gradeName?: string; section?: string; rollNo?: number | string; dob?: string; guardianName?: string; guardianPhone?: string; todayStatus?: string; attendanceRate?: number; status?: string }>>('/api/v1/students?limit=500'),
             apiRequest<Array<{ id: string; gradeName?: string; section: string; classTeacherName?: string | null }>>('/api/v1/academics/classes'),
         ]).then(([stuRes, clsRes]) => {
             if (stuRes.status === 'fulfilled' && Array.isArray(stuRes.value)) {
@@ -50,7 +52,7 @@ export default function StudentsDirectoryPage() {
                         guardianPhone: s.guardianPhone || '—',
                         guardianRelation: 'Guardian',
                         address: '',
-                        attendanceRate: 0,
+                        attendanceRate: Number(s.attendanceRate) || 0,
                         todayStatus:
                             s.todayStatus === 'PRESENT'
                                 ? 'PRESENT'
@@ -230,6 +232,32 @@ export default function StudentsDirectoryPage() {
         }
     };
 
+    const handleConfirmDelete = async () => {
+        if (!deleteTarget || isDeleting) return;
+        const target = deleteTarget;
+        setIsDeleting(true);
+        try {
+            if (getSchoolToken()) {
+                await apiRequest(`/api/v1/students/${encodeURIComponent(target.id)}`, {
+                    method: 'DELETE',
+                });
+            }
+            setStudents((prev) => prev.filter((s) => s.id !== target.id));
+            if (filteredStudents.length - 1 <= (currentPage - 1) * itemsPerPage && currentPage > 1) {
+                setCurrentPage((p) => Math.max(1, p - 1));
+            }
+            setDeleteTarget(null);
+            setToastMessage(`Deleted ${target.name} (${target.admissionNo}) from the student directory.`);
+            setTimeout(() => setToastMessage(null), 4000);
+        } catch (err) {
+            setDeleteTarget(null);
+            setToastMessage(err instanceof Error ? err.message : 'Failed to delete student.');
+            setTimeout(() => setToastMessage(null), 4500);
+        } finally {
+            setIsDeleting(false);
+        }
+    };
+
     const columns: Column<StudentRecord>[] = [
         {
             key: 'name',
@@ -313,13 +341,13 @@ export default function StudentsDirectoryPage() {
         },
         {
             key: 'actions',
-            header: 'Gate Sim & Profile',
+            header: 'Actions',
             align: 'right',
             render: (stu) => {
                 const isSimIn = simulatingKey === `${stu.id}:IN`;
                 const isSimOut = simulatingKey === `${stu.id}:OUT`;
                 return (
-                    <div className="inline-flex items-center justify-end gap-1.5">
+                    <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
                         <button
                             type="button"
                             disabled={Boolean(simulatingKey)}
@@ -340,10 +368,28 @@ export default function StudentsDirectoryPage() {
                         </button>
                         <Link
                             href={`/school/students/${stu.admissionNo}`}
-                            className="px-3 py-1 text-xs font-medium text-[#0b57d0] bg-[#d3e3fd] hover:bg-[#c2d7fa] rounded-full transition-colors"
+                            title="View Student Profile"
+                            aria-label={`View profile for ${stu.name}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#0b57d0] bg-[#d3e3fd] hover:bg-[#c2d7fa] rounded-full transition-colors"
                         >
-                            Profile →
+                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                            </svg>
+                            <span>Profile</span>
                         </Link>
+                        <button
+                            type="button"
+                            onClick={() => setDeleteTarget(stu)}
+                            title="Delete Student"
+                            aria-label={`Delete ${stu.name}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#c5221f] bg-[#fce8e6] hover:bg-[#fad2cf] rounded-full transition-colors cursor-pointer"
+                        >
+                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                            </svg>
+                            <span>Delete</span>
+                        </button>
                     </div>
                 );
             },
@@ -583,6 +629,24 @@ export default function StudentsDirectoryPage() {
                     </div>
                 </div>
             )}
+
+            {/* Delete Student Confirmation Modal */}
+            <ConfirmationModal
+                isOpen={!!deleteTarget}
+                title="Delete Student"
+                description={
+                    deleteTarget
+                        ? `Are you sure you want to permanently delete ${deleteTarget.name} (${deleteTarget.admissionNo})? This will remove their student profile, attendance history, and linked parent access.`
+                        : ''
+                }
+                confirmLabel={isDeleting ? 'Deleting...' : 'Delete Student'}
+                cancelLabel="Cancel"
+                variant="danger"
+                onConfirm={handleConfirmDelete}
+                onClose={() => {
+                    if (!isDeleting) setDeleteTarget(null);
+                }}
+            />
         </div>
     );
 }

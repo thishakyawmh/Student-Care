@@ -9,6 +9,7 @@ import {
   deleteAssessment,
   getAssessmentMarksBySubject,
   getAssessmentSubjects,
+  getClassStreamMarks,
   listAssessments,
   updateAssessment,
   updateAssessmentSchema,
@@ -57,6 +58,15 @@ router.delete(
   asyncHandler(async (req, res) => {
     const deleted = await deleteAssessment(req, String(req.params.id));
     sendSuccess(res, 200, deleted);
+  })
+);
+
+router.get(
+  '/class/:classStreamId/marks',
+  asyncHandler(async (req, res) => {
+    const term = typeof req.query.term === 'string' ? req.query.term : 'Term 1';
+    const marks = await getClassStreamMarks(req, String(req.params.classStreamId), term);
+    sendSuccess(res, 200, marks);
   })
 );
 

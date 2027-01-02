@@ -69,8 +69,8 @@ function AssessmentsContent() {
     // New assessment form
     const gradeFilteredClasses = gradeParam
         ? classStreams.filter(
-              (c: any) => Number(String(c.grade ?? c.gradeName ?? '').replace(/\D/g, '')) === Number(gradeParam)
-          )
+            (c: any) => Number(String(c.grade ?? c.gradeName ?? '').replace(/\D/g, '')) === Number(gradeParam)
+        )
         : classStreams;
     const availableClasses =
         gradeFilteredClasses.length > 0 ? gradeFilteredClasses : classStreams;
@@ -206,7 +206,7 @@ function AssessmentsContent() {
                             {classLabel}
                         </span>
                         <span className="text-xs text-[#444746]">
-                            {a.title}
+                            {a.title}{a.subject && a.subject !== 'All Subjects' ? ` • ${a.subject}` : ''}
                         </span>
                     </div>
                 );
@@ -347,8 +347,8 @@ function AssessmentsContent() {
                             gradeNum >= 1 && gradeNum <= 5
                                 ? 'primary'
                                 : gradeNum >= 6 && gradeNum <= 11
-                                ? 'secondary'
-                                : 'tertiary';
+                                    ? 'secondary'
+                                    : 'tertiary';
                         return `/school/academics?division=${division}&grade=${gradeNum}`;
                     })()}
                 />
@@ -385,8 +385,8 @@ function AssessmentsContent() {
                         key={term}
                         onClick={() => setSelectedTerm(term)}
                         className={`px-4 py-1.5 text-xs font-medium rounded-full transition-colors ${selectedTerm === term
-                                ? 'bg-[#0b57d0] text-white shadow-none'
-                                : 'bg-white border border-[#e2e7ee] text-[#444746] hover:bg-[#e2e7ee]'
+                            ? 'bg-[#0b57d0] text-white shadow-none'
+                            : 'bg-white border border-[#e2e7ee] text-[#444746] hover:bg-[#e2e7ee]'
                             }`}
                     >
                         {term} 2026
@@ -737,32 +737,32 @@ function AssessmentsContent() {
                                         <p className="text-xs text-[#5f6368] py-8 text-center">No subjects with marks added yet.</p>
                                     ) : (
                                         addedSubjects.map((subj) => (
-                                        <div
-                                            key={subj}
-                                            className="flex items-center justify-between p-3.5 rounded-2xl border border-[#e2e7ee] hover:bg-[#f8f9fa]"
-                                        >
-                                            <span className="text-sm font-medium text-[#1f1f1f]">{subj}</span>
-                                            <button
-                                                onClick={async () => {
-                                                    setViewingSubject(subj);
-                                                    setEditingStudentId(null);
-                                                    try {
-                                                        const data = await apiRequest<StudentExamMark[]>(
-                                                            `/api/v1/assessments/${viewingAssessment.id}/marks?subject=${encodeURIComponent(subj)}`
-                                                        );
-                                                        if (Array.isArray(data)) {
-                                                            setEditingMarks(data);
-                                                            return;
-                                                        }
-                                                    } catch {
-                                                        // fallback to existing editingMarks
-                                                    }
-                                                }}
-                                                className="px-3.5 py-1.5 rounded-full bg-[#e8f0fe] text-[#0b57d0] text-xs font-medium hover:bg-[#d2e3fc]"
+                                            <div
+                                                key={subj}
+                                                className="flex items-center justify-between p-3.5 rounded-2xl border border-[#e2e7ee] hover:bg-[#f8f9fa]"
                                             >
-                                                See Marks →
-                                            </button>
-                                        </div>
+                                                <span className="text-sm font-medium text-[#1f1f1f]">{subj}</span>
+                                                <button
+                                                    onClick={async () => {
+                                                        setViewingSubject(subj);
+                                                        setEditingStudentId(null);
+                                                        try {
+                                                            const data = await apiRequest<StudentExamMark[]>(
+                                                                `/api/v1/assessments/${viewingAssessment.id}/marks?subject=${encodeURIComponent(subj)}`
+                                                            );
+                                                            if (Array.isArray(data)) {
+                                                                setEditingMarks(data);
+                                                                return;
+                                                            }
+                                                        } catch {
+                                                            // fallback to existing editingMarks
+                                                        }
+                                                    }}
+                                                    className="px-3.5 py-1.5 rounded-full bg-[#e8f0fe] text-[#0b57d0] text-xs font-medium hover:bg-[#d2e3fc]"
+                                                >
+                                                    See Marks →
+                                                </button>
+                                            </div>
                                         ))
                                     )}
                                 </div>

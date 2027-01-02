@@ -118,12 +118,12 @@ export async function createAssessment(req: Request, input: CreateAssessmentInpu
     if (!gradeId) {
       const gr = input.gradeLevel
         ? await client.query<{ id: string; name: string }>(
-            'SELECT id, name FROM grades WHERE level = $1 LIMIT 1',
-            [input.gradeLevel]
-          )
+          'SELECT id, name FROM grades WHERE level = $1 LIMIT 1',
+          [input.gradeLevel]
+        )
         : await client.query<{ id: string; name: string }>(
-            'SELECT id, name FROM grades ORDER BY level ASC LIMIT 1'
-          );
+          'SELECT id, name FROM grades ORDER BY level ASC LIMIT 1'
+        );
       if (gr.rows.length === 0) {
         throw createHttpError(400, 'NO_GRADE_FOUND', 'Target grade not found');
       }
@@ -340,6 +340,30 @@ export async function getAssessmentMarksBySubject(
          AND (a.class_stream_id IS NULL OR s.class_stream_id = a.class_stream_id)
        ORDER BY s.name ASC`,
       [assessmentId, subject]
+    );
+    return result.rows;
+  });
+}
+
+export async function getClassStreamMarks(
+  req: Request,
+  classStreamId: string,
+  term: string = 'Term 1'
+) {
+  return withRequestTenant(req, async (client) => {
+    const result = await client.query(
+      `SELECT am.student_id AS "studentId",
+              a.subject,
+              am.marks::float AS marks,
+              a.max_marks::float AS "maxMarks",
+              am.grade_letter AS "gradeLetter"
+       FROM assessment_marks am
+       JOIN assessments a ON a.id = am.assessment_id
+       JOIN students s ON s.id = am.student_id
+       WHERE s.class_stream_id = $1
+         AND a.term = $2
+       ORDER BY s.roll_no ASC, a.subject ASC`,
+      [classStreamId, term]
     );
     return result.rows;
   });

@@ -2,6 +2,14 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockQuery = vi.fn();
+const mockControlQuery = vi.fn();
+
+vi.mock('../database/connection-manager', () => ({
+  dbManager: {
+    withControlSchema: async (fn: (client: { query: typeof mockControlQuery }) => Promise<unknown>) =>
+      fn({ query: mockControlQuery }),
+  },
+}));
 
 vi.mock('../middleware/authenticate', () => ({
   authenticate: (req: any, _res: any, next: any) => {
@@ -36,6 +44,7 @@ import { encryptNic, hashNic } from '../modules/students/nic-crypto.util';
 describe('Students Endpoints (/api/v1/students)', () => {
   beforeEach(() => {
     mockQuery.mockReset();
+    mockControlQuery.mockReset();
   });
 
   it('GET /api/v1/students lists students', async () => {
@@ -106,11 +115,32 @@ describe('Students Endpoints (/api/v1/students)', () => {
     expect(res.body.success).toBe(true);
     expect(res.body.data.status).toBe('TRANSFERRED');
   });
+
+  it('DELETE /api/v1/students/:id deletes student and deactivates parent links', async () => {
+    mockQuery
+      .mockResolvedValueOnce({
+        rows: [{ id: 'stu-1', admissionNo: 'ADM-2026-001', name: 'Kasun Silva' }],
+      })
+      .mockResolvedValueOnce({ rows: [] }) // clean raw_gate_scans without template
+      .mockResolvedValueOnce({ rows: [] }) // clean student-targeted notices
+      .mockResolvedValueOnce({
+        rows: [{ id: 'stu-1', admissionNo: 'ADM-2026-001', name: 'Kasun Silva' }],
+      });
+    mockControlQuery.mockResolvedValueOnce({ rows: [] });
+
+    const res = await request(app).delete('/api/v1/students/stu-1');
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.deleted).toBe(true);
+    expect(res.body.data.admissionNo).toBe('ADM-2026-001');
+  });
 });
 
 describe('Guardians Endpoints (/api/v1/guardians) & NIC Crypto', () => {
   beforeEach(() => {
     mockQuery.mockReset();
+    mockControlQuery.mockReset();
   });
 
   it('hashes and encrypts NIC deterministically/securely', () => {

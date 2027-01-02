@@ -1,4 +1,5 @@
 import type { Request } from 'express';
+import { dbManager } from '../../database/connection-manager';
 import { withRequestTenant } from '../../middleware/tenant-context';
 import { createHttpError } from '../../utils/http';
 import { encryptNic, hashNic } from './nic-crypto.util';
@@ -62,11 +63,20 @@ export async function listStudents(req: Request, query: ListStudentsQuery) {
               da.status::text AS "todayStatus",
               da.first_in_at AS "firstInAt",
               da.last_out_at AS "lastOutAt",
+              COALESCE(att.attendance_rate, 0)::int AS "attendanceRate",
               st.created_at AS "createdAt"
        FROM students st
        LEFT JOIN class_streams cs ON cs.id = st.class_stream_id
        LEFT JOIN grades g ON g.id = cs.grade_id
        LEFT JOIN daily_attendance da ON da.student_id = st.id AND da.attendance_date = $${todayIdx}::date
+       LEFT JOIN LATERAL (
+         SELECT ROUND(
+           COUNT(*) FILTER (WHERE d2.status IN ('PRESENT', 'LATE', 'HALF_DAY'))::numeric * 100.0
+           / NULLIF(COUNT(*), 0)
+         )::int AS attendance_rate
+         FROM daily_attendance d2
+         WHERE d2.student_id = st.id
+       ) att ON TRUE
        LEFT JOIN LATERAL (
          SELECT gr.name, gr.phone, sg.relation
          FROM student_guardians sg
@@ -104,14 +114,39 @@ export async function getStudentById(req: Request, studentIdOrAdmissionNo: strin
               cs.section, g.name AS "gradeName", g.level AS "gradeLevel",
               pg.name AS "guardianName", pg.phone AS "guardianPhone",
               pg.relation AS "guardianRelation",
+              pg.address AS "guardianAddress",
+              pg.app_linked AS "guardianAppLinked",
               da.status::text AS "todayStatus",
+              da.first_in_at AS "firstInAt",
+              da.last_out_at AS "lastOutAt",
+              COALESCE(att.attendance_rate, 0)::float AS "attendanceRate",
+              COALESCE(att.present_days, 0)::int AS "presentDays",
+              COALESCE(att.total_days, 0)::int AS "totalAttendanceDays",
+              COALESCE(cs_cnt.class_total_students, 0)::int AS "classTotalStudents",
               st.created_at AS "createdAt", st.updated_at AS "updatedAt"
        FROM students st
        LEFT JOIN class_streams cs ON cs.id = st.class_stream_id
        LEFT JOIN grades g ON g.id = cs.grade_id
        LEFT JOIN daily_attendance da ON da.student_id = st.id AND da.attendance_date = $2::date
        LEFT JOIN LATERAL (
-         SELECT gr.name, gr.phone, sg.relation
+         SELECT COUNT(*) FILTER (WHERE d2.status IN ('PRESENT', 'LATE', 'HALF_DAY'))::int AS present_days,
+                COUNT(*)::int AS total_days,
+                ROUND(
+                  COUNT(*) FILTER (WHERE d2.status IN ('PRESENT', 'LATE', 'HALF_DAY'))::numeric * 100.0
+                  / NULLIF(COUNT(*), 0),
+                  1
+                )::float AS attendance_rate
+         FROM daily_attendance d2
+         WHERE d2.student_id = st.id
+       ) att ON TRUE
+       LEFT JOIN LATERAL (
+         SELECT COUNT(*)::int AS class_total_students
+         FROM students s2
+         WHERE s2.class_stream_id = st.class_stream_id
+           AND s2.status = 'ACTIVE'
+       ) cs_cnt ON TRUE
+       LEFT JOIN LATERAL (
+         SELECT gr.name, gr.phone, gr.address, gr.app_linked, sg.relation
          FROM student_guardians sg
          JOIN guardians gr ON gr.id = sg.guardian_id
          WHERE sg.student_id = st.id
@@ -274,4 +309,70 @@ export async function enrolStudent(
 
     return updated.rows[0];
   });
+}
+
+export async function deleteStudent(req: Request, studentId: string) {
+  const deletedStudent = await withRequestTenant(req, async (client) => {
+    const existing = await client.query<{
+      id: string;
+      admissionNo: string;
+      name: string;
+    }>(
+      `SELECT id, admission_no AS "admissionNo", name
+       FROM students
+       WHERE id::text = $1 OR UPPER(admission_no) = UPPER($1)
+       LIMIT 1`,
+      [studentId]
+    );
+
+    const target = existing.rows[0];
+    if (!target) {
+      throw createHttpError(404, 'STUDENT_NOT_FOUND', 'Student not found');
+    }
+
+    // Remove dependent rows whose CHECK constraints disallow student_id = NULL
+    await client.query(
+      `DELETE FROM raw_gate_scans
+       WHERE student_id = $1 AND fingerprint_template_id IS NULL`,
+      [target.id]
+    );
+    await client.query(
+      `DELETE FROM notices
+       WHERE target_type = 'STUDENT' AND target_student_id = $1`,
+      [target.id]
+    );
+
+    const deleted = await client.query<{
+      id: string;
+      admissionNo: string;
+      name: string;
+    }>(
+      `DELETE FROM students
+       WHERE id = $1
+       RETURNING id, admission_no AS "admissionNo", name`,
+      [target.id]
+    );
+
+    return deleted.rows[0] ?? target;
+  });
+
+  if (req.tenant?.schoolId) {
+    await dbManager.withControlSchema(async (ctrlClient) => {
+      await ctrlClient.query(
+        `UPDATE parent_student_associations
+         SET is_active = FALSE
+         WHERE school_id = $1
+           AND school_student_id = $2::uuid
+           AND is_active = TRUE`,
+        [req.tenant!.schoolId, deletedStudent.id]
+      );
+    });
+  }
+
+  return {
+    id: deletedStudent.id,
+    admissionNo: deletedStudent.admissionNo,
+    name: deletedStudent.name,
+    deleted: true,
+  };
 }

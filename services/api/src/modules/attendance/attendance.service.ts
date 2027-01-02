@@ -12,8 +12,12 @@ function resolveDate(dateInput?: string): string {
     if (dateInput) {
         return dateInput;
     }
-    const now = new Date();
-    return now.toISOString().slice(0, 10);
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Colombo',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    }).format(new Date());
 }
 
 /**
@@ -52,8 +56,10 @@ export async function getDailyRegister(req: Request, query: DailyRegisterQuery) 
 
         const result = await client.query(
             `SELECT st.id AS "studentId", st.admission_no AS "admissionNo", st.name AS "studentName",
+              st.roll_no AS "rollNo",
               st.class_stream_id AS "classStreamId",
               cs.section, g.name AS "gradeName",
+              COALESCE(da.attendance_date, $1::date)::text AS "attendanceDate",
               COALESCE(da.status::text, 'ABSENT') AS "status",
               COALESCE(da.source::text, 'AUTO_ABSENT') AS "source",
               da.first_in_at AS "firstInAt",
@@ -67,7 +73,7 @@ export async function getDailyRegister(req: Request, query: DailyRegisterQuery) 
        LEFT JOIN class_streams cs ON cs.id = st.class_stream_id
        LEFT JOIN grades g ON g.id = cs.grade_id
        LEFT JOIN daily_attendance da
-         ON da.student_id = st.id AND da.attendance_date = $1
+         ON da.student_id = st.id AND da.attendance_date = $1::date
        ${whereClause}
        ORDER BY g.level ASC NULLS LAST, cs.section ASC NULLS LAST, st.roll_no ASC NULLS LAST, st.name ASC
        LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
@@ -90,6 +96,7 @@ export async function getStreamMetrics(req: Request, query: StreamMetricsQuery) 
             `SELECT cs.id AS "classStreamId",
               g.name AS "gradeName",
               cs.section,
+              COALESCE(st_teacher.name, 'Class Teacher') AS "classTeacher",
               COUNT(st.id)::int AS "totalStudents",
               COUNT(*) FILTER (WHERE da.status = 'PRESENT')::int AS "presentCount",
               COUNT(*) FILTER (WHERE da.status = 'ABSENT' OR da.status IS NULL)::int AS "absentCount",
@@ -99,15 +106,17 @@ export async function getStreamMetrics(req: Request, query: StreamMetricsQuery) 
               CASE WHEN COUNT(st.id) = 0 THEN 0
                    ELSE ROUND(
                      (COUNT(*) FILTER (WHERE da.status IN ('PRESENT', 'LATE')))::numeric
-                     / COUNT(st.id)::numeric * 100, 2
-                   )
+                     / COUNT(st.id)::numeric * 100, 1
+                   )::float
               END AS "attendanceRate"
        FROM class_streams cs
        JOIN grades g ON g.id = cs.grade_id
+       LEFT JOIN staff st_teacher ON st_teacher.id = cs.class_teacher_id
        LEFT JOIN students st ON st.class_stream_id = cs.id AND st.status = 'ACTIVE'
        LEFT JOIN daily_attendance da
-         ON da.student_id = st.id AND da.attendance_date = $1
-       GROUP BY cs.id, g.name, g.level, cs.section
+         ON da.student_id = st.id AND da.attendance_date = $1::date
+       GROUP BY cs.id, g.name, g.level, cs.section, st_teacher.name
+       HAVING COUNT(st.id) > 0
        ORDER BY g.level ASC, cs.section ASC`,
             [date]
         );

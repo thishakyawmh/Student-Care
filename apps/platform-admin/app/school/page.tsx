@@ -32,7 +32,7 @@ export default function SchoolDashboardPage() {
 
         let cancelled = false;
         Promise.allSettled([
-            apiRequest<Array<{ classStreamId?: string; id?: string; grade?: string; section: string; classTeacher?: string; totalStudents: number; presentCount?: number; presentToday?: number; attendanceRate?: number }>>('/api/v1/attendance/stream-metrics'),
+            apiRequest<{ streams?: Array<{ classStreamId?: string; id?: string; gradeName?: string; grade?: string; section: string; classTeacher?: string; totalStudents: number; presentCount?: number; lateCount?: number; presentToday?: number; attendanceRate?: number }> } | Array<{ classStreamId?: string; id?: string; gradeName?: string; grade?: string; section: string; classTeacher?: string; totalStudents: number; presentCount?: number; lateCount?: number; presentToday?: number; attendanceRate?: number }>>('/api/v1/attendance/stream-metrics'),
             apiRequest<unknown[]>('/api/v1/students?limit=500'),
             apiRequest<unknown[]>('/api/v1/staff'),
             apiRequest<unknown[]>('/api/v1/guardians'),
@@ -47,20 +47,24 @@ export default function SchoolDashboardPage() {
             if (classesRes.status === 'fulfilled' && Array.isArray(classesRes.value)) {
                 setTotalClassesCount(classesRes.value.length);
             }
-            if (streamRes.status === 'fulfilled' && Array.isArray(streamRes.value) && streamRes.value.length > 0) {
+            if (streamRes.status === 'fulfilled' && streamRes.value) {
+                const rawStreams = Array.isArray(streamRes.value)
+                    ? streamRes.value
+                    : (streamRes.value.streams ?? []);
                 setStreams(
-                    streamRes.value.slice(0, 8).map((s, idx) => {
-                        const present = s.presentCount ?? s.presentToday ?? 0;
+                    rawStreams.slice(0, 8).map((s, idx) => {
+                        const present = (s.presentCount ?? s.presentToday ?? 0) + (s.lateCount ?? 0);
                         const total = s.totalStudents || 1;
+                        const label = s.gradeName || s.grade ? `${s.gradeName || s.grade} - ${s.section}` : s.section;
                         return {
                             id: s.classStreamId || s.id || `cls-${idx}`,
-                            grade: s.grade || 'Class',
-                            section: s.section,
+                            grade: s.gradeName || s.grade || 'Class',
+                            section: label,
                             room: `Room ${idx + 1}`,
                             classTeacher: s.classTeacher || 'Assigned Teacher',
                             totalStudents: s.totalStudents,
                             presentToday: present,
-                            attendanceRate: s.attendanceRate ?? Math.round((present / total) * 1000) / 10,
+                            attendanceRate: Number(s.attendanceRate ?? Math.round((present / total) * 1000) / 10),
                         };
                     })
                 );

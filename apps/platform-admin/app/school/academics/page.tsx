@@ -70,6 +70,7 @@ interface ClassroomItem {
 
 interface ClassStudentItem {
     id: string;
+    attendanceId?: string | null;
     rollNo: number;
     admissionNo: string;
     name: string;
@@ -142,7 +143,16 @@ function ManageClassesContent() {
         );
     }, [activeClassId, activeGradeNum, currentGradeClasses]);
 
-    // Keep local drilldown state synchronized with browser Back/Forward URL updates
+    // Sync local drilldown and class attendance date
+    const [attendanceDate, setAttendanceDate] = useState(() =>
+        new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Colombo',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+        }).format(new Date())
+    );
+
     useEffect(() => {
         setLocalDivision(urlDivision);
         setLocalGrade(urlGrade);
@@ -217,35 +227,100 @@ function ManageClassesContent() {
 
     useEffect(() => {
         if (!activeClassData?.id || !getSchoolToken()) return;
-        apiRequest<Array<{ id: string; rollNo?: number | string; admissionNo: string; name: string; gender?: string; guardianName?: string; guardianPhone?: string }>>(
-            `/api/v1/students?classStreamId=${encodeURIComponent(activeClassData.id)}`
-        )
-            .then((rows) => {
-                if (!Array.isArray(rows)) return;
+        const streamId = activeClassData.id;
+        type StudentApiRow = {
+            id: string;
+            rollNo?: number | string;
+            admissionNo: string;
+            name: string;
+            gender?: string;
+            guardianName?: string;
+            guardianPhone?: string;
+            attendanceRate?: number;
+        };
+        type DailyApiRow = {
+            studentId: string;
+            attendanceId?: string | null;
+            status?: string;
+            firstInAt?: string | null;
+            lastOutAt?: string | null;
+        };
+        type MarkApiRow = {
+            studentId: string;
+            subject: string;
+            marks: number;
+        };
+
+        Promise.allSettled([
+            apiRequest<StudentApiRow[]>(
+                `/api/v1/students?classStreamId=${encodeURIComponent(streamId)}&limit=200`
+            ),
+            apiRequest<{ records?: DailyApiRow[] } | DailyApiRow[]>(
+                `/api/v1/attendance/daily?classStreamId=${encodeURIComponent(streamId)}&date=${encodeURIComponent(attendanceDate)}&limit=200`
+            ),
+            apiRequest<MarkApiRow[]>(
+                `/api/v1/assessments/class/${encodeURIComponent(streamId)}/marks?term=Term+1`
+            ),
+        ]).then(([stuRes, attRes, marksRes]) => {
+                if (stuRes.status !== 'fulfilled' || !Array.isArray(stuRes.value)) return;
+                const dailyList =
+                    attRes.status === 'fulfilled'
+                        ? Array.isArray(attRes.value)
+                            ? attRes.value
+                            : (attRes.value?.records ?? [])
+                        : [];
+                const attMap = new Map(dailyList.map((d) => [d.studentId, d]));
+
+                const marksList =
+                    marksRes.status === 'fulfilled' && Array.isArray(marksRes.value)
+                        ? marksRes.value
+                        : [];
+                const marksByStudent = new Map<string, Record<string, number>>();
+                for (const m of marksList) {
+                    const entry = marksByStudent.get(m.studentId) ?? {};
+                    entry[m.subject.toLowerCase()] = Number(m.marks) || 0;
+                    marksByStudent.set(m.studentId, entry);
+                }
+
                 setStudentsByClass((prev) => ({
                     ...prev,
-                    [activeClassData.id]: rows.map((s, idx) => ({
-                        id: s.id,
-                        rollNo: Number(s.rollNo) || idx + 1,
-                        admissionNo: s.admissionNo,
-                        name: s.name,
-                        gender: s.gender || 'MALE',
-                        status: 'PRESENT',
-                        arrivalTime: null,
-                        departureTime: null,
-                        parentNotified: false,
-                        guardianName: s.guardianName || '—',
-                        guardianPhone: s.guardianPhone || '—',
-                        attendanceRate: 0,
-                        mathMark: 0,
-                        scienceMark: 0,
-                        englishMark: 0,
-                        sinhalaMark: 0,
-                    })),
+                    [streamId]: stuRes.value.map((s, idx) => {
+                        const att = attMap.get(s.id);
+                        const subMarks = marksByStudent.get(s.id) ?? {};
+                        const rawStatus = att?.status;
+                        const mappedStatus: 'PRESENT' | 'LATE' | 'ABSENT' =
+                            rawStatus === 'LATE'
+                                ? 'LATE'
+                                : rawStatus === 'PRESENT'
+                                    ? 'PRESENT'
+                                    : 'ABSENT';
+                        return {
+                            id: s.id,
+                            attendanceId: att?.attendanceId ?? null,
+                            rollNo: Number(s.rollNo) || idx + 1,
+                            admissionNo: s.admissionNo,
+                            name: s.name,
+                            gender: s.gender || 'MALE',
+                            status: mappedStatus,
+                            arrivalTime: att?.firstInAt
+                                ? new Date(att.firstInAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+                                : null,
+                            departureTime: att?.lastOutAt
+                                ? new Date(att.lastOutAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+                                : null,
+                            parentNotified: Boolean(att?.firstInAt),
+                            guardianName: s.guardianName || '—',
+                            guardianPhone: s.guardianPhone || '—',
+                            attendanceRate: Number(s.attendanceRate) || 0,
+                            mathMark: subMarks['mathematics'] ?? subMarks['math'] ?? 0,
+                            scienceMark: subMarks['science'] ?? subMarks['science & health'] ?? 0,
+                            englishMark: subMarks['english language'] ?? subMarks['english'] ?? 0,
+                            sinhalaMark: subMarks['sinhala language'] ?? subMarks['sinhala'] ?? 0,
+                        };
+                    }),
                 }));
-            })
-            .catch(() => {});
-    }, [activeClassData?.id]);
+            });
+    }, [activeClassData?.id, attendanceDate]);
 
     useEffect(() => {
         if (!getSchoolToken()) return;
@@ -270,11 +345,6 @@ function ManageClassesContent() {
     // Level 4 Tabs: Attendance (Default selected), Grades, Notices, Students, Class Settings
     const [activeClassTab, setActiveClassTab] = useState<'attendance' | 'grades' | 'notices' | 'students' | 'settings'>('attendance');
 
-    // Attendance Tab State
-    const [attendanceDate, setAttendanceDate] = useState(() => {
-        const d = new Date();
-        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    });
     const [studentSearch, setStudentSearch] = useState('');
     const [studentToAdjust, setStudentToAdjust] = useState<ClassStudentItem | null>(null);
     const [adjustedStatus, setAdjustedStatus] = useState<'PRESENT' | 'LATE' | 'ABSENT'>('PRESENT');
@@ -427,8 +497,25 @@ function ManageClassesContent() {
         setTimeout(() => setToastMessage(null), 3500);
     };
 
-    const handleSaveAttendanceAdjustment = () => {
+    const handleSaveAttendanceAdjustment = async () => {
         if (!studentToAdjust || !activeClassData) return;
+
+        if (getSchoolToken() && studentToAdjust.attendanceId) {
+            try {
+                await apiRequest(
+                    `/api/v1/attendance/${encodeURIComponent(studentToAdjust.attendanceId)}/correct`,
+                    {
+                        method: 'PATCH',
+                        body: JSON.stringify({
+                            status: adjustedStatus,
+                            reason: 'Adjusted from class attendance register',
+                        }),
+                    }
+                );
+            } catch {
+                // Keep optimistic UI update if adjustment call fails
+            }
+        }
 
         const updatedRoster = classStudents.map((s) =>
             s.id === studentToAdjust.id
@@ -440,7 +527,7 @@ function ManageClassesContent() {
                 : s
         );
         setStudentsByClass((prev) => ({ ...prev, [activeClassData.id]: updatedRoster }));
-        setToastMessage(`Attendance adjusted for ${studentToAdjust.name}. Parent app notified.`);
+        setToastMessage(`Attendance adjusted for ${studentToAdjust.name}.`);
         setStudentToAdjust(null);
         setTimeout(() => setToastMessage(null), 3500);
     };
@@ -837,267 +924,310 @@ function ManageClassesContent() {
                     {/* ===================================================================== */}
                     {/* TAB 1: ATTENDANCE (Default Selected)                                  */}
                     {/* ===================================================================== */}
-                    {activeClassTab === 'attendance' && (
-                        <div className="space-y-5">
-                            {/* Daily Attendance Summary Cards */}
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                <div className="bg-white border border-[#e2e7ee] rounded-2xl p-4 flex items-center justify-between shadow-none">
-                                    <div>
-                                        <span className="text-xs text-[#444746]">Present Today</span>
-                                        <div className="text-[26px] font-medium text-[#1f1f1f] tracking-tight mt-1">
-                                            7 <span className="text-xs text-[#444746]">/ 8 Students</span>
+                        { activeClassTab === 'attendance' && (() => {
+                            const totalCount = classStudents.length;
+                            const presentOrLateCount = classStudents.filter(
+                                (s) => s.status === 'PRESENT' || s.status === 'LATE'
+                            ).length;
+                            const absentCount = classStudents.filter((s) => s.status === 'ABSENT').length;
+                            const lateStudents = classStudents.filter((s) => s.status === 'LATE');
+                            const ratePct =
+                                totalCount > 0 ? Math.round((presentOrLateCount / totalCount) * 1000) / 10 : 0;
+                            const lateTag =
+                                lateStudents[0]?.arrivalTime
+                                    ? `${lateStudents[0].arrivalTime} Scan`
+                                    : presentOrLateCount > 0
+                                        ? 'On Time'
+                                        : 'No Scans';
+
+                            return (
+                                <div className="space-y-5">
+                                    {/* Daily Attendance Summary Cards */}
+                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                        <div className="bg-white border border-[#e2e7ee] rounded-2xl p-4 flex items-center justify-between shadow-none">
+                                            <div>
+                                                <span className="text-xs text-[#444746]">Present Today</span>
+                                                <div className="text-[26px] font-medium text-[#1f1f1f] tracking-tight mt-1">
+                                                    {presentOrLateCount} <span className="text-xs text-[#444746]">/ {totalCount} Students</span>
+                                                </div>
+                                            </div>
+                                            <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#e6f4ea] text-[#137333] border border-[#ceead6]">
+                                                {ratePct}% Rate
+                                            </span>
+                                        </div>
+
+                                        <div className="bg-white border border-[#e2e7ee] rounded-2xl p-4 flex items-center justify-between shadow-none">
+                                            <div>
+                                                <span className="text-xs text-[#444746]">Absent Today</span>
+                                                <div className="text-2xl font-normal text-[#c5221f] mt-1">{absentCount}</div>
+                                            </div>
+                                            <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#fce8e6] text-[#c5221f] border border-[#fad2cf]">
+                                                {absentCount > 0 ? 'Unmarked / Absent' : 'Full Attendance'}
+                                            </span>
+                                        </div>
+
+                                        <div className="bg-white border border-[#e2e7ee] rounded-2xl p-4 flex items-center justify-between shadow-none">
+                                            <div>
+                                                <span className="text-xs text-[#444746]">Late Arrivals</span>
+                                                <div className="text-2xl font-normal text-[#b06000] mt-1">{lateStudents.length}</div>
+                                            </div>
+                                            <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#fef7e0] text-[#b06000] border border-[#feefc3]">
+                                                {lateTag}
+                                            </span>
                                         </div>
                                     </div>
-                                    <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#e6f4ea] text-[#137333] border border-[#ceead6]">
-                                        87.5% Rate
-                                    </span>
-                                </div>
 
-                                <div className="bg-white border border-[#e2e7ee] rounded-2xl p-4 flex items-center justify-between shadow-none">
-                                    <div>
-                                        <span className="text-xs text-[#444746]">Absent Today</span>
-                                        <div className="text-2xl font-normal text-[#c5221f] mt-1">1</div>
+                                    {/* Filter / Search Bar */}
+                                    <div className="bg-white p-4 rounded-3xl border border-[#e2e7ee] shadow-[0_1px_2px_0_rgba(60,64,67,0.06)] flex flex-col md:flex-row items-center justify-between gap-4 shadow-none">
+                                        <div className="relative w-full md:max-w-xl flex-1">
+                                            <input
+                                                type="text"
+                                                value={studentSearch}
+                                                onChange={(e) => setStudentSearch(e.target.value)}
+                                                placeholder="Search by student name or roll #..."
+                                                className="w-full pl-9 pr-4 py-2 text-xs bg-[#f0f4f9] border border-transparent rounded-full text-[#1f1f1f] placeholder-[#747775] focus:bg-white focus:outline-none focus:border-[#0b57d0] focus:ring-2 focus:ring-[#0b57d0]/20 transition-all"
+                                            />
+                                            <svg
+                                                className="w-3.5 h-3.5 text-[#444746] absolute left-3 top-3"
+                                                fill="none"
+                                                viewBox="0 0 24 24"
+                                                stroke="currentColor"
+                                            >
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                                            </svg>
+                                        </div>
+
+                                        <div className="flex items-center gap-2 flex-shrink-0">
+                                            <span className="text-xs text-[#444746] font-medium">Date:</span>
+                                            <input
+                                                type="date"
+                                                value={attendanceDate}
+                                                onChange={(e) => setAttendanceDate(e.target.value)}
+                                                className="px-3 py-1.5 text-xs bg-[#f0f4f9] border border-[#e2e7ee] rounded-full text-[#1f1f1f] focus:outline-none focus:border-[#0b57d0] cursor-pointer"
+                                            />
+                                        </div>
                                     </div>
-                                    <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#fce8e6] text-[#c5221f] border border-[#fad2cf]">
-                                        Push Alert Sent
-                                    </span>
-                                </div>
 
-                                <div className="bg-white border border-[#e2e7ee] rounded-2xl p-4 flex items-center justify-between shadow-none">
-                                    <div>
-                                        <span className="text-xs text-[#444746]">Late Arrivals</span>
-                                        <div className="text-2xl font-normal text-[#b06000] mt-1">1</div>
-                                    </div>
-                                    <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#fef7e0] text-[#b06000] border border-[#feefc3]">
-                                        07:44 AM Scan
-                                    </span>
-                                </div>
-                            </div>
-
-                            {/* Filter / Search Bar */}
-                            <div className="bg-white p-4 rounded-3xl border border-[#e2e7ee] shadow-[0_1px_2px_0_rgba(60,64,67,0.06)] flex flex-col md:flex-row items-center justify-between gap-4 shadow-none">
-                                <div className="relative w-full md:max-w-xl flex-1">
-                                    <input
-                                        type="text"
-                                        value={studentSearch}
-                                        onChange={(e) => setStudentSearch(e.target.value)}
-                                        placeholder="Search by student name or roll #..."
-                                        className="w-full pl-9 pr-4 py-2 text-xs bg-[#f0f4f9] border border-transparent rounded-full text-[#1f1f1f] placeholder-[#747775] focus:bg-white focus:outline-none focus:border-[#0b57d0] focus:ring-2 focus:ring-[#0b57d0]/20 transition-all"
-                                    />
-                                    <svg
-                                        className="w-3.5 h-3.5 text-[#444746] absolute left-3 top-3"
-                                        fill="none"
-                                        viewBox="0 0 24 24"
-                                        stroke="currentColor"
-                                    >
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                                    </svg>
-                                </div>
-
-                                <div className="flex items-center gap-2 flex-shrink-0">
-                                    <span className="text-xs text-[#444746] font-medium">Date:</span>
-                                    <input
-                                        type="date"
-                                        value={attendanceDate}
-                                        onChange={(e) => setAttendanceDate(e.target.value)}
-                                        className="px-3 py-1.5 text-xs bg-[#f0f4f9] border border-[#e2e7ee] rounded-full text-[#1f1f1f] focus:outline-none focus:border-[#0b57d0] cursor-pointer"
-                                    />
-                                </div>
-                            </div>
-
-                            {/* Attendance Register Table */}
-                            <div className="bg-white border border-[#e2e7ee] rounded-2xl overflow-hidden shadow-none">
-                                <div className="overflow-x-auto">
-                                    <table className="w-full text-left text-xs">
-                                        <thead className="bg-[#f8fafd] border-b border-[#e2e7ee] text-[#444746] font-medium">
-                                            <tr>
-                                                <th className="px-5 py-3">Roll #</th>
-                                                <th className="px-4 py-3">Student Name</th>
-                                                <th className="px-4 py-3">Admission No</th>
-                                                <th className="px-4 py-3">Status</th>
-                                                <th className="px-4 py-3">Arrival Time</th>
-                                                <th className="px-4 py-3">Departure Time</th>
-                                                <th className="px-5 py-3 text-right">Action</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-[#eff3f8]">
-                                            {classStudents
-                                                .filter(
-                                                    (s) =>
-                                                        studentSearch === '' ||
-                                                        s.name.toLowerCase().includes(studentSearch.toLowerCase()) ||
-                                                        String(s.rollNo).includes(studentSearch)
-                                                )
-                                                .map((stu) => (
-                                                    <tr key={stu.id} className="hover:bg-[#f0f4f9]/80 transition-colors">
-                                                        <td className="px-5 py-3.5 font-mono text-[#444746]">
-                                                            #{String(stu.rollNo).padStart(2, '0')}
-                                                        </td>
-                                                        <td className="px-4 py-3.5 font-medium text-[#1f1f1f]">
-                                                            {stu.name}
-                                                        </td>
-                                                        <td className="px-4 py-3.5 font-mono text-[#444746]">
-                                                            {stu.admissionNo}
-                                                        </td>
-                                                        <td className="px-4 py-3.5">
-                                                            <div className="inline-flex items-center gap-1.5 flex-wrap">
-                                                                <span
-                                                                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium ${stu.status === 'PRESENT' || stu.status === 'LATE'
-                                                                        ? 'bg-[#e6f4ea] text-[#137333] border border-[#ceead6]'
-                                                                        : 'bg-[#fce8e6] text-[#c5221f] border border-[#fad2cf]'
-                                                                        }`}
-                                                                >
-                                                                    <span
-                                                                        className={`w-1.5 h-1.5 rounded-full ${stu.status === 'PRESENT' || stu.status === 'LATE'
-                                                                            ? 'bg-[#137333]'
-                                                                            : 'bg-[#c5221f]'
-                                                                            }`}
-                                                                    />
-                                                                    {stu.status === 'PRESENT' || stu.status === 'LATE'
-                                                                        ? 'Present'
-                                                                        : 'Absent'}
-                                                                </span>
-                                                                {stu.status === 'LATE' && (
-                                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#fef7e0] text-[#b06000] border border-[#feefc3]">
-                                                                        Late
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                        </td>
-                                                        <td className="px-4 py-3.5">
-                                                            {stu.arrivalTime ? (
-                                                                <span className="inline-flex items-center gap-1.5 font-mono text-[#1f1f1f]">
-                                                                    <span className="w-1.5 h-1.5 rounded-full bg-[#137333]" />
-                                                                    {stu.arrivalTime}
-                                                                </span>
-                                                            ) : (
-                                                                <span className="text-[#9aa0a6] font-mono">--:--</span>
-                                                            )}
-                                                        </td>
-                                                        <td className="px-4 py-3.5">
-                                                            {stu.departureTime ? (
-                                                                <span className="inline-flex items-center gap-1.5 font-mono text-[#1f1f1f]">
-                                                                    <span className="w-1.5 h-1.5 rounded-full bg-[#137333]" />
-                                                                    {stu.departureTime}
-                                                                </span>
-                                                            ) : (
-                                                                <span className="text-[#9aa0a6] font-mono">--:--</span>
-                                                            )}
-                                                        </td>
-
-                                                        <td className="px-5 py-3.5 text-right">
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    setStudentToAdjust(stu);
-                                                                    setAdjustedStatus(stu.status);
-                                                                }}
-                                                                title="Adjust Attendance"
-                                                                className="w-7 h-7 inline-flex items-center justify-center rounded-full border border-[#e2e7ee] hover:border-[#0b57d0] hover:text-[#0b57d0] hover:bg-[#d3e3fd] text-[#444746] transition-colors"
-                                                            >
-                                                                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                                                                </svg>
-                                                            </button>
-                                                        </td>
+                                    {/* Attendance Register Table */}
+                                    <div className="bg-white border border-[#e2e7ee] rounded-2xl overflow-hidden shadow-none">
+                                        <div className="overflow-x-auto">
+                                            <table className="w-full text-left text-xs">
+                                                <thead className="bg-[#f8fafd] border-b border-[#e2e7ee] text-[#444746] font-medium">
+                                                    <tr>
+                                                        <th className="px-5 py-3">Roll #</th>
+                                                        <th className="px-4 py-3">Student Name</th>
+                                                        <th className="px-4 py-3">Admission No</th>
+                                                        <th className="px-4 py-3">Status</th>
+                                                        <th className="px-4 py-3">Arrival Time</th>
+                                                        <th className="px-4 py-3">Departure Time</th>
+                                                        <th className="px-5 py-3 text-right">Action</th>
                                                     </tr>
-                                                ))}
-                                        </tbody>
-                                    </table>
+                                                </thead>
+                                                <tbody className="divide-y divide-[#eff3f8]">
+                                                    {classStudents
+                                                        .filter(
+                                                            (s) =>
+                                                                studentSearch === '' ||
+                                                                s.name.toLowerCase().includes(studentSearch.toLowerCase()) ||
+                                                                String(s.rollNo).includes(studentSearch)
+                                                        )
+                                                        .map((stu) => (
+                                                            <tr key={stu.id} className="hover:bg-[#f0f4f9]/80 transition-colors">
+                                                                <td className="px-5 py-3.5 font-mono text-[#444746]">
+                                                                    #{String(stu.rollNo).padStart(2, '0')}
+                                                                </td>
+                                                                <td className="px-4 py-3.5 font-medium text-[#1f1f1f]">
+                                                                    {stu.name}
+                                                                </td>
+                                                                <td className="px-4 py-3.5 font-mono text-[#444746]">
+                                                                    {stu.admissionNo}
+                                                                </td>
+                                                                <td className="px-4 py-3.5">
+                                                                    <div className="inline-flex items-center gap-1.5 flex-wrap">
+                                                                        <span
+                                                                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium ${stu.status === 'PRESENT' || stu.status === 'LATE'
+                                                                                ? 'bg-[#e6f4ea] text-[#137333] border border-[#ceead6]'
+                                                                                : 'bg-[#fce8e6] text-[#c5221f] border border-[#fad2cf]'
+                                                                                }`}
+                                                                        >
+                                                                            <span
+                                                                                className={`w-1.5 h-1.5 rounded-full ${stu.status === 'PRESENT' || stu.status === 'LATE'
+                                                                                    ? 'bg-[#137333]'
+                                                                                    : 'bg-[#c5221f]'
+                                                                                    }`}
+                                                                            />
+                                                                            {stu.status === 'PRESENT' || stu.status === 'LATE'
+                                                                                ? 'Present'
+                                                                                : 'Absent'}
+                                                                        </span>
+                                                                        {stu.status === 'LATE' && (
+                                                                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#fef7e0] text-[#b06000] border border-[#feefc3]">
+                                                                                Late
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                </td>
+                                                                <td className="px-4 py-3.5">
+                                                                    {stu.arrivalTime ? (
+                                                                        <span className="inline-flex items-center gap-1.5 font-mono text-[#1f1f1f]">
+                                                                            <span className="w-1.5 h-1.5 rounded-full bg-[#137333]" />
+                                                                            {stu.arrivalTime}
+                                                                        </span>
+                                                                    ) : (
+                                                                        <span className="text-[#9aa0a6] font-mono">--:--</span>
+                                                                    )}
+                                                                </td>
+                                                                <td className="px-4 py-3.5">
+                                                                    {stu.departureTime ? (
+                                                                        <span className="inline-flex items-center gap-1.5 font-mono text-[#1f1f1f]">
+                                                                            <span className="w-1.5 h-1.5 rounded-full bg-[#137333]" />
+                                                                            {stu.departureTime}
+                                                                        </span>
+                                                                    ) : (
+                                                                        <span className="text-[#9aa0a6] font-mono">--:--</span>
+                                                                    )}
+                                                                </td>
+
+                                                                <td className="px-5 py-3.5 text-right">
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            setStudentToAdjust(stu);
+                                                                            setAdjustedStatus(stu.status);
+                                                                        }}
+                                                                        title="Adjust Attendance"
+                                                                        className="w-7 h-7 inline-flex items-center justify-center rounded-full border border-[#e2e7ee] hover:border-[#0b57d0] hover:text-[#0b57d0] hover:bg-[#d3e3fd] text-[#444746] transition-colors"
+                                                                    >
+                                                                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                                                        </svg>
+                                                                    </button>
+                                                                </td>
+                                                            </tr>
+                                                        ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
                                 </div>
-                            </div>
-                        </div>
-                    )}
+                        );
+                    })()}
 
                     {/* ===================================================================== */}
                     {/* TAB 2: GRADES                                                         */}
                     {/* ===================================================================== */}
-                    {activeClassTab === 'grades' && (
-                        <div className="space-y-5">
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                <div className="bg-white border border-[#e2e7ee] rounded-2xl p-4 shadow-none">
-                                    <span className="text-xs text-[#444746]">Class Average</span>
-                                    <div className="text-[26px] font-medium text-[#1f1f1f] tracking-tight mt-1">84.8%</div>
-                                    <span className="text-[11px] text-[#137333] mt-1 block">Term 1 Evaluation</span>
-                                </div>
-                                <div className="bg-white border border-[#e2e7ee] rounded-2xl p-4 shadow-none">
-                                    <span className="text-xs text-[#444746]">Highest Overall Score</span>
-                                    <div className="text-2xl font-normal text-[#0b57d0] mt-1">98%</div>
-                                    <span className="text-[11px] text-[#444746] mt-1 block">Ravindu Vaas Perera (Math)</span>
-                                </div>
-                                <div className="bg-white border border-[#e2e7ee] rounded-2xl p-4 shadow-none">
-                                    <span className="text-xs text-[#444746]">Pass Rate</span>
-                                    <div className="text-2xl font-normal text-[#137333] mt-1">100%</div>
-                                    <span className="text-[11px] text-[#444746] mt-1 block">All students above threshold</span>
-                                </div>
-                            </div>
+                        { activeClassTab === 'grades' && (() => {
+                            const studentAvgs = classStudents.map((s) => ({
+                                student: s,
+                                avg: Math.round((s.mathMark + s.scienceMark + s.englishMark + s.sinhalaMark) / 4),
+                                max: Math.max(s.mathMark, s.scienceMark, s.englishMark, s.sinhalaMark),
+                            }));
+                            const classMean =
+                                studentAvgs.length > 0
+                                    ? (
+                                        studentAvgs.reduce((sum, x) => sum + x.avg, 0) / studentAvgs.length
+                                    ).toFixed(1)
+                                    : '0.0';
+                            const topEntry = [...studentAvgs].sort((a, b) => b.max - a.max)[0];
+                            const passCount = studentAvgs.filter((x) => x.avg >= 35).length;
+                            const passRate =
+                                studentAvgs.length > 0
+                                    ? Math.round((passCount / studentAvgs.length) * 100)
+                                    : 0;
 
-                            {/* Exam Marks Table */}
-                            <div className="bg-white border border-[#e2e7ee] rounded-2xl overflow-hidden shadow-none">
-                                <div className="p-4 border-b border-[#e2e7ee] flex items-center justify-between">
-                                    <h3 className="text-sm font-medium text-[#1f1f1f]">
-                                        Term 1 Subject Exam Marks ({activeClassData.name})
-                                    </h3>
-                                    <span className="text-xs text-[#444746]">Academic Year 2026</span>
-                                </div>
-                                <div className="overflow-x-auto">
-                                    <table className="w-full text-left text-xs">
-                                        <thead className="bg-[#f8fafd] border-b border-[#e2e7ee] text-[#444746] font-medium">
-                                            <tr>
-                                                <th className="px-5 py-3">Roll #</th>
-                                                <th className="px-4 py-3">Student Name</th>
-                                                <th className="px-4 py-3 text-center">Mathematics</th>
-                                                <th className="px-4 py-3 text-center">Science & Health</th>
-                                                <th className="px-4 py-3 text-center">English Language</th>
-                                                <th className="px-4 py-3 text-center">Sinhala Language</th>
-                                                <th className="px-4 py-3 text-center">Average %</th>
-                                                <th className="px-5 py-3 text-right">Rank</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-[#eff3f8]">
-                                            {classStudents.map((stu, idx) => {
-                                                const avg = Math.round((stu.mathMark + stu.scienceMark + stu.englishMark + stu.sinhalaMark) / 4);
-                                                return (
-                                                    <tr key={stu.id} className="hover:bg-[#f0f4f9]/80 transition-colors">
-                                                        <td className="px-5 py-3.5 font-mono text-[#444746]">
-                                                            #{String(stu.rollNo).padStart(2, '0')}
-                                                        </td>
-                                                        <td className="px-4 py-3.5 font-medium text-[#1f1f1f]">{stu.name}</td>
-                                                        <td className="px-4 py-3.5 text-center font-mono">
-                                                            <span className="px-2 py-0.5 rounded bg-[#f0f4f9] font-medium text-[#1f1f1f]">
-                                                                {stu.mathMark}
-                                                            </span>
-                                                        </td>
-                                                        <td className="px-4 py-3.5 text-center font-mono">
-                                                            <span className="px-2 py-0.5 rounded bg-[#f0f4f9] font-medium text-[#1f1f1f]">
-                                                                {stu.scienceMark}
-                                                            </span>
-                                                        </td>
-                                                        <td className="px-4 py-3.5 text-center font-mono">
-                                                            <span className="px-2 py-0.5 rounded bg-[#f0f4f9] font-medium text-[#1f1f1f]">
-                                                                {stu.englishMark}
-                                                            </span>
-                                                        </td>
-                                                        <td className="px-4 py-3.5 text-center font-mono">
-                                                            <span className="px-2 py-0.5 rounded bg-[#f0f4f9] font-medium text-[#1f1f1f]">
-                                                                {stu.sinhalaMark}
-                                                            </span>
-                                                        </td>
-                                                        <td className="px-4 py-3.5 text-center font-medium text-[#0b57d0] font-mono">
-                                                            {avg}%
-                                                        </td>
-                                                        <td className="px-5 py-3.5 text-right font-medium text-[#444746]">
-                                                            #{idx + 1}
-                                                        </td>
+                            return (
+                                <div className="space-y-5">
+                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                        <div className="bg-white border border-[#e2e7ee] rounded-2xl p-4 shadow-none">
+                                            <span className="text-xs text-[#444746]">Class Average</span>
+                                            <div className="text-[26px] font-medium text-[#1f1f1f] tracking-tight mt-1">{classMean}%</div>
+                                            <span className="text-[11px] text-[#137333] mt-1 block">Term 1 Evaluation</span>
+                                        </div>
+                                        <div className="bg-white border border-[#e2e7ee] rounded-2xl p-4 shadow-none">
+                                            <span className="text-xs text-[#444746]">Highest Subject Score</span>
+                                            <div className="text-2xl font-normal text-[#0b57d0] mt-1">
+                                                {topEntry ? `${topEntry.max}%` : '—'}
+                                            </div>
+                                            <span className="text-[11px] text-[#444746] mt-1 block">
+                                                {topEntry ? topEntry.student.name : 'No marks entered'}
+                                            </span>
+                                        </div>
+                                        <div className="bg-white border border-[#e2e7ee] rounded-2xl p-4 shadow-none">
+                                            <span className="text-xs text-[#444746]">Pass Rate</span>
+                                            <div className="text-2xl font-normal text-[#137333] mt-1">{passRate}%</div>
+                                            <span className="text-[11px] text-[#444746] mt-1 block">
+                                                {passCount} of {studentAvgs.length} students passed
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    {/* Exam Marks Table */}
+                                    <div className="bg-white border border-[#e2e7ee] rounded-2xl overflow-hidden shadow-none">
+                                        <div className="p-4 border-b border-[#e2e7ee] flex items-center justify-between">
+                                            <h3 className="text-sm font-medium text-[#1f1f1f]">
+                                                Term 1 Subject Exam Marks ({activeClassData.name})
+                                            </h3>
+                                            <span className="text-xs text-[#444746]">Academic Year 2027</span>
+                                        </div>
+                                        <div className="overflow-x-auto">
+                                            <table className="w-full text-left text-xs">
+                                                <thead className="bg-[#f8fafd] border-b border-[#e2e7ee] text-[#444746] font-medium">
+                                                    <tr>
+                                                        <th className="px-5 py-3">Roll #</th>
+                                                        <th className="px-4 py-3">Student Name</th>
+                                                        <th className="px-4 py-3 text-center">Mathematics</th>
+                                                        <th className="px-4 py-3 text-center">Science & Health</th>
+                                                        <th className="px-4 py-3 text-center">English Language</th>
+                                                        <th className="px-4 py-3 text-center">Sinhala Language</th>
+                                                        <th className="px-4 py-3 text-center">Average %</th>
+                                                        <th className="px-5 py-3 text-right">Rank</th>
                                                     </tr>
-                                                );
-                                            })}
-                                        </tbody>
-                                    </table>
+                                                </thead>
+                                                <tbody className="divide-y divide-[#eff3f8]">
+                                                    {classStudents.map((stu, idx) => {
+                                                        const avg = Math.round((stu.mathMark + stu.scienceMark + stu.englishMark + stu.sinhalaMark) / 4);
+                                                        return (
+                                                            <tr key={stu.id} className="hover:bg-[#f0f4f9]/80 transition-colors">
+                                                                <td className="px-5 py-3.5 font-mono text-[#444746]">
+                                                                    #{String(stu.rollNo).padStart(2, '0')}
+                                                                </td>
+                                                                <td className="px-4 py-3.5 font-medium text-[#1f1f1f]">{stu.name}</td>
+                                                                <td className="px-4 py-3.5 text-center font-mono">
+                                                                    <span className="px-2 py-0.5 rounded bg-[#f0f4f9] font-medium text-[#1f1f1f]">
+                                                                        {stu.mathMark}
+                                                                    </span>
+                                                                </td>
+                                                                <td className="px-4 py-3.5 text-center font-mono">
+                                                                    <span className="px-2 py-0.5 rounded bg-[#f0f4f9] font-medium text-[#1f1f1f]">
+                                                                        {stu.scienceMark}
+                                                                    </span>
+                                                                </td>
+                                                                <td className="px-4 py-3.5 text-center font-mono">
+                                                                    <span className="px-2 py-0.5 rounded bg-[#f0f4f9] font-medium text-[#1f1f1f]">
+                                                                        {stu.englishMark}
+                                                                    </span>
+                                                                </td>
+                                                                <td className="px-4 py-3.5 text-center font-mono">
+                                                                    <span className="px-2 py-0.5 rounded bg-[#f0f4f9] font-medium text-[#1f1f1f]">
+                                                                        {stu.sinhalaMark}
+                                                                    </span>
+                                                                </td>
+                                                                <td className="px-4 py-3.5 text-center font-medium text-[#0b57d0] font-mono">
+                                                                    {avg}%
+                                                                </td>
+                                                                <td className="px-5 py-3.5 text-right font-medium text-[#444746]">
+                                                                    #{idx + 1}
+                                                                </td>
+                                                            </tr>
+                                                        );
+                                                    })}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
                                 </div>
-                            </div>
-                        </div>
-                    )}
+                        );
+                    })()}
 
                     {/* ===================================================================== */}
                     {/* TAB 3: NOTICES                                                        */}
