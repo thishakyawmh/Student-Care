@@ -5,8 +5,10 @@ import type {
   SchoolStatus,
 } from '@student-care/shared-types';
 import { dbManager } from '../../database/connection-manager';
+import { invalidateTenantStatusCache } from '../../middleware/tenant-context';
 import { createHttpError } from '../../utils/http';
 import { hashPassword } from '../auth/token.util';
+import { invalidatePlatformDashboardCache } from './platform-dashboard.service';
 import {
   type ProvisionExecutionResult,
   listProvisioningJobs,
@@ -74,6 +76,10 @@ export interface SchoolRegistryDetail extends SchoolRegistryEntry {
   province?: string;
   district?: string;
   address?: string;
+  principalName?: string;
+  totalStudents?: number;
+  totalTeachers?: number;
+  totalClassrooms?: number;
 }
 
 interface SchoolRow {
@@ -234,6 +240,9 @@ export async function registerAndProvisionSchool(
     createdByAdminId: adminId,
   });
 
+  invalidateTenantStatusCache(schoolId);
+  invalidatePlatformDashboardCache();
+
   const refreshed = await getSchoolById(schoolId);
   return {
     school: refreshed.school,
@@ -242,7 +251,8 @@ export async function registerAndProvisionSchool(
 }
 
 /**
- * Lists schools from `control.schools` with optional status, province, and text filters.
+ * Lists schools from `control.schools` with optional status, province, and text filters,
+ * enriching active schools in parallel with live tenant student/staff/class counts.
  */
 export async function listSchools(
   filters: SchoolListFilters = {}
@@ -250,7 +260,7 @@ export async function listSchools(
   const normalizedProvince = filters.province?.trim().replace(/\s+Province$/i, '') || null;
   const searchPattern = filters.search ? `%${filters.search.trim()}%` : null;
 
-  return dbManager.withControlSchema(async (client) => {
+  const schools = await dbManager.withControlSchema(async (client) => {
     const res = await client.query<SchoolRow>(
       `SELECT id, code, name, legal_entity_name, logo_url, address, province, district,
               contact_email, contact_phone, timezone, status, server_id, schema_name,
@@ -269,6 +279,54 @@ export async function listSchools(
     );
 
     return res.rows.map(mapSchoolRow);
+  });
+
+  const activeSchools = schools.filter((s) => s.status === 'ACTIVE');
+  if (activeSchools.length === 0) {
+    return schools;
+  }
+
+  const metricsMap = new Map<
+    string,
+    { totalStudents: number; totalTeachers: number; totalClassrooms: number; principalName?: string }
+  >();
+
+  await Promise.all(
+    activeSchools.map(async (school) => {
+      try {
+        const metrics = await dbManager.withSchoolSchema(school.id, async (client) => {
+          const res = await client.query<{
+            student_count: number;
+            teacher_count: number;
+            class_count: number;
+            principal_name: string | null;
+          }>(
+            `SELECT
+               (SELECT COUNT(*)::int FROM students WHERE status = 'ACTIVE') AS student_count,
+               (SELECT COUNT(*)::int FROM staff WHERE status = 'ACTIVE') AS teacher_count,
+               (SELECT COUNT(*)::int FROM class_streams) AS class_count,
+               (SELECT principal_name FROM school_settings LIMIT 1) AS principal_name`
+          );
+          return res.rows[0];
+        });
+
+        if (metrics) {
+          metricsMap.set(school.id, {
+            totalStudents: metrics.student_count ?? 0,
+            totalTeachers: metrics.teacher_count ?? 0,
+            totalClassrooms: metrics.class_count ?? 0,
+            ...(metrics.principal_name ? { principalName: metrics.principal_name } : {}),
+          });
+        }
+      } catch {
+        // Ignore unprovisioned or incomplete schemas
+      }
+    })
+  );
+
+  return schools.map((school) => {
+    const m = metricsMap.get(school.id);
+    return m ? { ...school, ...m } : school;
   });
 }
 
@@ -305,32 +363,31 @@ export async function getSchoolById(schoolId: string): Promise<{
     return mapSchoolRow(row);
   });
 
-  let primaryAdmin: SchoolPrimaryAdminSummary | null = null;
-  try {
-    primaryAdmin = await dbManager.withSchoolSchema(schoolId, async (client) => {
-      const existsRes = await client.query<{ exists: boolean }>(
-        `SELECT to_regclass('users') IS NOT NULL AS exists`
-      );
-      if (!existsRes.rows[0]?.exists) return null;
-      const userRes = await client.query<{
-        email: string;
-        full_name: string;
-        is_active: boolean;
-      }>(
-        `SELECT email, full_name, is_active
-         FROM users
-         ORDER BY is_primary_admin DESC, created_at ASC
-         LIMIT 1`
-      );
-      const u = userRes.rows[0];
-      return u ? { email: u.email, fullName: u.full_name, isActive: u.is_active } : null;
-    });
-  } catch {
-    primaryAdmin = null;
-  }
+  const [primaryAdmin, jobs] = await Promise.all([
+    dbManager
+      .withSchoolSchema(schoolId, async (client) => {
+        const existsRes = await client.query<{ exists: boolean }>(
+          `SELECT to_regclass('users') IS NOT NULL AS exists`
+        );
+        if (!existsRes.rows[0]?.exists) return null;
+        const userRes = await client.query<{
+          email: string;
+          full_name: string;
+          is_active: boolean;
+        }>(
+          `SELECT email, full_name, is_active
+           FROM users
+           ORDER BY is_primary_admin DESC, created_at ASC
+           LIMIT 1`
+        );
+        const u = userRes.rows[0];
+        return u ? { email: u.email, fullName: u.full_name, isActive: u.is_active } : null;
+      })
+      .catch(() => null),
+    listProvisioningJobs({ schoolId }),
+  ]);
 
-  const jobs = (await listProvisioningJobs({ schoolId })).slice(0, 10);
-  return { school, primaryAdmin, jobs };
+  return { school, primaryAdmin, jobs: jobs.slice(0, 10) };
 }
 
 /**
@@ -504,6 +561,9 @@ export async function updateSchoolStatus(
       ]
     );
 
-    return mapSchoolRow(updatedRes.rows[0]);
+    const result = mapSchoolRow(updatedRes.rows[0]);
+    invalidateTenantStatusCache(schoolId);
+    invalidatePlatformDashboardCache();
+    return result;
   });
 }

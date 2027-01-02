@@ -33,7 +33,7 @@ export default function SchoolDashboardPage() {
         let cancelled = false;
         Promise.allSettled([
             apiRequest<Array<{ classStreamId?: string; id?: string; grade?: string; section: string; classTeacher?: string; totalStudents: number; presentCount?: number; presentToday?: number; attendanceRate?: number }>>('/api/v1/attendance/stream-metrics'),
-            apiRequest<unknown[]>('/api/v1/students'),
+            apiRequest<unknown[]>('/api/v1/students?limit=500'),
             apiRequest<unknown[]>('/api/v1/staff'),
             apiRequest<unknown[]>('/api/v1/guardians'),
             apiRequest<{ schoolCode?: string; schoolName?: string }>('/api/v1/school-settings'),
@@ -101,7 +101,7 @@ export default function SchoolDashboardPage() {
                 <StatCard
                     title="Total Students"
                     value={studentCount.toLocaleString()}
-                    subtitle="3,280 present today (95.1%)"
+                    subtitle="Active enrolled students"
                     icon={
                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 14l9-5-9-5-9 5 9 5zm0 0l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14zm-4 6v-7.5l4-2.222" />
@@ -111,7 +111,7 @@ export default function SchoolDashboardPage() {
                 <StatCard
                     title="Total Staff"
                     value={String(staffCount)}
-                    subtitle="128 academic, 14 administrative"
+                    subtitle="Academic & administrative staff"
                     icon={
                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
@@ -121,7 +121,7 @@ export default function SchoolDashboardPage() {
                 <StatCard
                     title="Total Classes"
                     value={String(totalClassesCount || streams.length)}
-                    subtitle="Grades 01-13 across 4 mediums"
+                    subtitle="Active class streams"
                     icon={
                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
@@ -131,7 +131,7 @@ export default function SchoolDashboardPage() {
                 <StatCard
                     title="Parental Accounts Linked"
                     value={guardianCount.toLocaleString()}
-                    subtitle="92.2% guardian coverage"
+                    subtitle="Registered guardians"
                     icon={
                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
@@ -151,7 +151,7 @@ export default function SchoolDashboardPage() {
                             </p>
                         </div>
                         <Link href="/school/attendance" className="text-xs font-medium text-[#0b57d0] px-3 py-1.5 rounded-full hover:bg-[#edf2fa] transition-colors flex-shrink-0">
-                            View all 78 classes →
+                            View all {totalClassesCount || streams.length} classes →
                         </Link>
                     </div>
 

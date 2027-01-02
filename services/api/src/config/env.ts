@@ -24,7 +24,7 @@ const envBoolean = (defaultValue: boolean) =>
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(4000),
-  API_HOST: z.string().default('0.0.0.0'),
+  API_HOST: z.string().default('::'),
   DEFAULT_TIMEZONE: z.string().default('Asia/Colombo'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
 

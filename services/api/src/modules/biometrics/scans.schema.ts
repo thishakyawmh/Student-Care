@@ -59,8 +59,15 @@ export const listScansQuerySchema = z.object({
     limit: z.coerce.number().int().min(1).max(200).optional().default(50),
 });
 
+export const simulateScanSchema = z.object({
+    studentId: z.string().uuid(),
+    scanDirection: z.enum(SCAN_DIRECTIONS),
+    scannedAt: z.string().datetime({ offset: true }).optional(),
+});
+
 export type RawScanEventInput = z.infer<typeof rawScanEventSchema>;
 export type IngestScansInput = z.infer<typeof ingestScansSchema>;
 export type CreateDeviceInput = z.infer<typeof createDeviceSchema>;
 export type UpdateDeviceInput = z.infer<typeof updateDeviceSchema>;
 export type ListScansQuery = z.infer<typeof listScansQuerySchema>;
+export type SimulateScanInput = z.infer<typeof simulateScanSchema>;

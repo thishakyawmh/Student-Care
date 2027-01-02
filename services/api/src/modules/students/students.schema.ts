@@ -9,7 +9,7 @@ export const listStudentsQuerySchema = z.object({
   classStreamId: z.string().uuid().optional(),
   status: z.enum(STUDENT_STATUSES).optional(),
   page: z.coerce.number().int().min(1).optional().default(1),
-  limit: z.coerce.number().int().min(1).max(100).optional().default(20),
+  limit: z.coerce.number().int().min(1).max(1000).optional().default(500),
 });
 
 export const createStudentSchema = z.object({
@@ -20,6 +20,10 @@ export const createStudentSchema = z.object({
   classStreamId: z.string().uuid().optional(),
   rollNo: z.string().trim().max(20).optional(),
   address: z.string().trim().max(300).optional(),
+  guardianName: z.string().trim().min(2).max(150).optional(),
+  guardianPhone: z.string().trim().min(5).max(30).optional(),
+  guardianNic: z.string().trim().min(5).max(20).optional(),
+  guardianRelation: z.string().trim().min(2).max(50).optional(),
 });
 
 export const updateStudentSchema = z.object({

@@ -134,6 +134,46 @@ describe('Parent Portal Endpoints (/api/v1/parent)', () => {
         expect(res.body.data.linkedVia).toBe('SELF_VERIFICATION');
     });
 
+    it('POST /api/v1/parent/link-child accepts hyphenated School Code (e.g. COL-ANA-01)', async () => {
+        mockControlQuery
+            .mockResolvedValueOnce({
+                rows: [
+                    { id: 'sch_ananda_colombo', name: 'Ananda College Colombo', status: 'ACTIVE', schema_name: 'sc_school_sch_ananda_colombo' },
+                ],
+            })
+            .mockResolvedValueOnce({ rows: [] })
+            .mockResolvedValueOnce({ rows: [{ id: 'assoc-3' }] })
+            .mockResolvedValueOnce({ rows: [] });
+
+        mockSchoolQuery
+            .mockResolvedValueOnce({
+                rows: [
+                    {
+                        id: '33333333-3333-3333-3333-333333333333',
+                        admission_no: 'AC-2026-G08B-03',
+                        name: 'Sahan Perera',
+                    },
+                ],
+            })
+            .mockResolvedValueOnce({
+                rows: [{ guardian_id: 'grd-2', relation: 'Father' }],
+            });
+
+        const res = await request(app)
+            .post('/api/v1/parent/link-child')
+            .send({
+                schoolId: 'COL-ANA-01',
+                admissionNo: 'AC-2026-G08B-03',
+                guardianNic: '197812345678',
+            });
+
+        expect(res.status).toBe(201);
+        expect(res.body.success).toBe(true);
+        expect(res.body.data.schoolId).toBe('sch_ananda_colombo');
+        expect(res.body.data.schoolName).toBe('Ananda College Colombo');
+        expect(res.body.data.student.name).toBe('Sahan Perera');
+    });
+
     it('rejects link-child when NIC does not match any guardian', async () => {
         mockControlQuery.mockResolvedValueOnce({
             rows: [

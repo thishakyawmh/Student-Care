@@ -191,8 +191,8 @@ export const SchoolAdminShell: React.FC<SchoolAdminShellProps> = ({ children }) 
             >
                 <div className="flex flex-col flex-1 min-h-0 overflow-y-auto">
                     {/* Brand header */}
-                    <div className="pt-5 pb-4 px-4 flex items-center justify-center flex-shrink-0">
-                        <Link href="/school" className="flex items-center justify-center gap-3.5 overflow-hidden group">
+                    <div className="pt-5 pb-4 pl-5 pr-4 flex items-center justify-start flex-shrink-0">
+                        <Link href="/school" className="flex items-center gap-3.5 overflow-hidden group">
                             <img
                                 src="/logo.png"
                                 alt="Student Care"

@@ -1,6 +1,7 @@
 import type { Request } from 'express';
 import { withRequestTenant } from '../../middleware/tenant-context';
 import { createHttpError } from '../../utils/http';
+import { encryptNic, hashNic } from './nic-crypto.util';
 import type {
   CreateStudentInput,
   EnrolStudentInput,
@@ -37,6 +38,16 @@ export async function listStudents(req: Request, query: ListStudentsQuery) {
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const offset = (query.page - 1) * query.limit;
 
+    const todayColombo = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Colombo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+
+    params.push(todayColombo);
+    const todayIdx = params.length;
+
     params.push(query.limit, offset);
     const limitIdx = params.length - 1;
     const offsetIdx = params.length;
@@ -45,11 +56,25 @@ export async function listStudents(req: Request, query: ListStudentsQuery) {
       `SELECT st.id, st.admission_no AS "admissionNo", st.name, st.gender,
               st.dob, st.roll_no AS "rollNo", st.address, st.status,
               st.class_stream_id AS "classStreamId",
-              cs.section, g.name AS "gradeName",
+              cs.section, g.name AS "gradeName", g.level AS "gradeLevel",
+              pg.name AS "guardianName", pg.phone AS "guardianPhone",
+              pg.relation AS "guardianRelation",
+              da.status::text AS "todayStatus",
+              da.first_in_at AS "firstInAt",
+              da.last_out_at AS "lastOutAt",
               st.created_at AS "createdAt"
        FROM students st
        LEFT JOIN class_streams cs ON cs.id = st.class_stream_id
        LEFT JOIN grades g ON g.id = cs.grade_id
+       LEFT JOIN daily_attendance da ON da.student_id = st.id AND da.attendance_date = $${todayIdx}::date
+       LEFT JOIN LATERAL (
+         SELECT gr.name, gr.phone, sg.relation
+         FROM student_guardians sg
+         JOIN guardians gr ON gr.id = sg.guardian_id
+         WHERE sg.student_id = st.id
+         ORDER BY sg.is_primary DESC, sg.id ASC
+         LIMIT 1
+       ) pg ON TRUE
        ${whereClause}
        ORDER BY st.name ASC
        LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
@@ -60,19 +85,41 @@ export async function listStudents(req: Request, query: ListStudentsQuery) {
   });
 }
 
-export async function getStudentById(req: Request, studentId: string) {
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function getStudentById(req: Request, studentIdOrAdmissionNo: string) {
   return withRequestTenant(req, async (client) => {
+    const isUuid = UUID_REGEX.test(studentIdOrAdmissionNo.trim());
+    const todayColombo = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Colombo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+
     const result = await client.query(
       `SELECT st.id, st.admission_no AS "admissionNo", st.name, st.gender,
               st.dob, st.roll_no AS "rollNo", st.address, st.status,
               st.class_stream_id AS "classStreamId",
-              cs.section, g.name AS "gradeName",
+              cs.section, g.name AS "gradeName", g.level AS "gradeLevel",
+              pg.name AS "guardianName", pg.phone AS "guardianPhone",
+              pg.relation AS "guardianRelation",
+              da.status::text AS "todayStatus",
               st.created_at AS "createdAt", st.updated_at AS "updatedAt"
        FROM students st
        LEFT JOIN class_streams cs ON cs.id = st.class_stream_id
        LEFT JOIN grades g ON g.id = cs.grade_id
-       WHERE st.id = $1`,
-      [studentId]
+       LEFT JOIN daily_attendance da ON da.student_id = st.id AND da.attendance_date = $2::date
+       LEFT JOIN LATERAL (
+         SELECT gr.name, gr.phone, sg.relation
+         FROM student_guardians sg
+         JOIN guardians gr ON gr.id = sg.guardian_id
+         WHERE sg.student_id = st.id
+         ORDER BY sg.is_primary DESC, sg.id ASC
+         LIMIT 1
+       ) pg ON TRUE
+       WHERE ${isUuid ? 'st.id = $1' : 'UPPER(st.admission_no) = UPPER($1)'}`,
+      [studentIdOrAdmissionNo.trim(), todayColombo]
     );
 
     if (result.rows.length === 0) {
@@ -114,7 +161,44 @@ export async function createStudent(req: Request, input: CreateStudentInput) {
       ]
     );
 
-    return inserted.rows[0];
+    const createdStudent = inserted.rows[0];
+
+    if (input.guardianName && input.guardianPhone) {
+      const nicHash = input.guardianNic ? hashNic(input.guardianNic) : null;
+      const nicEncrypted = input.guardianNic ? encryptNic(input.guardianNic) : null;
+      const guardianRes = await client.query<{ id: string }>(
+        `INSERT INTO guardians (name, phone, nic_encrypted, nic_hash, address)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (nic_hash) DO UPDATE
+           SET name = EXCLUDED.name,
+               phone = EXCLUDED.phone
+         RETURNING id`,
+        [
+          input.guardianName,
+          input.guardianPhone,
+          nicEncrypted,
+          nicHash,
+          input.address ?? null,
+        ]
+      );
+      const guardianId = guardianRes.rows[0]?.id;
+      if (guardianId) {
+        await client.query(
+          `INSERT INTO student_guardians (student_id, guardian_id, relation, is_primary)
+           VALUES ($1, $2, $3, TRUE)
+           ON CONFLICT (student_id, guardian_id) DO NOTHING`,
+          [createdStudent.id, guardianId, input.guardianRelation || 'Guardian']
+        );
+      }
+      return {
+        ...createdStudent,
+        guardianName: input.guardianName,
+        guardianPhone: input.guardianPhone,
+        guardianRelation: input.guardianRelation || 'Guardian',
+      };
+    }
+
+    return createdStudent;
   });
 }
 

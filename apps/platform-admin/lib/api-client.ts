@@ -183,6 +183,10 @@ export interface RawPlatformSchool {
   address?: string;
   contactEmail: string;
   contactPhone: string;
+  principalName?: string;
+  totalStudents?: number;
+  totalTeachers?: number;
+  totalClassrooms?: number;
   status: string;
   createdAt: string;
   updatedAt: string;
@@ -206,12 +210,12 @@ export function mapRawSchoolToUi(raw: RawPlatformSchool) {
     zone: raw.district || 'Central Zone',
     division: raw.district || 'Central',
     address: raw.address || '',
-    principalName: 'Assigned Principal',
+    principalName: raw.principalName || 'Assigned Principal',
     contactEmail: raw.contactEmail,
     contactPhone: raw.contactPhone,
-    totalStudents: 0,
-    totalTeachers: 0,
-    totalClassrooms: 0,
+    totalStudents: raw.totalStudents ?? 0,
+    totalTeachers: raw.totalTeachers ?? 0,
+    totalClassrooms: raw.totalClassrooms ?? 0,
     status: mapApiSchoolStatus(raw.status),
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,

@@ -1,4 +1,15 @@
+import { env } from '../../config/env';
 import { dbManager } from '../../database/connection-manager';
+
+const DASHBOARD_CACHE_TTL_MS = 5_000;
+let cachedDashboardOverview: { value: PlatformDashboardOverview; expiresAt: number } | null = null;
+
+/**
+ * Clears the short-lived dashboard aggregate cache after mutating platform actions.
+ */
+export function invalidatePlatformDashboardCache(): void {
+  cachedDashboardOverview = null;
+}
 
 export const SRI_LANKA_PROVINCES = [
   'Western',
@@ -185,56 +196,63 @@ async function aggregateTenantMetrics(
     const startDate = schoolDays[0]?.date ?? todayDate;
     const endDate = todayDate;
 
-    for (const school of activeSchools) {
-      const hasStudents = schemasWithStudents.has(school.schema_name);
-      const hasAttendance = schemasWithAttendance.has(school.schema_name);
-      if (!hasStudents && !hasAttendance) {
-        continue;
-      }
-
-      await dbManager.withSchoolSchema(school.id, async (client) => {
-        if (hasStudents) {
-          const res = await client.query<{ total: string; active: string }>(
-            `SELECT
-               COUNT(*)::text AS total,
-               COUNT(*) FILTER (WHERE status = 'ACTIVE')::text AS active
-             FROM students`
-          );
-          const row = res.rows[0] ?? { total: '0', active: '0' };
-          studentCounts.set(school.id, {
-            total: Number(row.total),
-            active: Number(row.active),
-          });
+    await Promise.all(
+      activeSchools.map(async (school) => {
+        const hasStudents = schemasWithStudents.has(school.schema_name);
+        const hasAttendance = schemasWithAttendance.has(school.schema_name);
+        if (!hasStudents && !hasAttendance) {
+          return;
         }
 
-        if (hasAttendance) {
-          const attRes = await client.query<{
-            date_str: string;
-            present_count: string;
-            total_marked: string;
-          }>(
-            `SELECT
-               attendance_date::text AS date_str,
-               COUNT(*) FILTER (WHERE status IN ('PRESENT', 'LATE', 'HALF_DAY'))::text AS present_count,
-               COUNT(*)::text AS total_marked
-             FROM daily_attendance
-             WHERE attendance_date >= $1::date
-               AND attendance_date <= $2::date
-             GROUP BY attendance_date`,
-            [startDate, endDate]
-          );
+        await dbManager.withSchoolSchema(school.id, async (client) => {
+          const stuRes = hasStudents
+            ? await client.query<{ total: string; active: string }>(
+                `SELECT
+                   COUNT(*)::text AS total,
+                   COUNT(*) FILTER (WHERE status = 'ACTIVE')::text AS active
+                 FROM students`
+              )
+            : null;
 
-          for (const row of attRes.rows) {
-            const key = row.date_str.slice(0, 10);
-            const bucket = attendanceBuckets.get(key);
-            if (bucket) {
-              bucket.present += Number(row.present_count);
-              bucket.total += Number(row.total_marked);
+          const attRes = hasAttendance
+            ? await client.query<{
+                date_str: string;
+                present_count: string;
+                total_marked: string;
+              }>(
+                `SELECT
+                   attendance_date::text AS date_str,
+                   COUNT(*) FILTER (WHERE status IN ('PRESENT', 'LATE', 'HALF_DAY'))::text AS present_count,
+                   COUNT(*)::text AS total_marked
+                 FROM daily_attendance
+                 WHERE attendance_date >= $1::date
+                   AND attendance_date <= $2::date
+                 GROUP BY attendance_date`,
+                [startDate, endDate]
+              )
+            : null;
+
+          if (stuRes) {
+            const row = stuRes.rows[0] ?? { total: '0', active: '0' };
+            studentCounts.set(school.id, {
+              total: Number(row.total),
+              active: Number(row.active),
+            });
+          }
+
+          if (attRes) {
+            for (const row of attRes.rows) {
+              const key = row.date_str.slice(0, 10);
+              const bucket = attendanceBuckets.get(key);
+              if (bucket) {
+                bucket.present += Number(row.present_count);
+                bucket.total += Number(row.total_marked);
+              }
             }
           }
-        }
-      });
-    }
+        });
+      })
+    );
   }
 
   const attendanceTrend: AttendanceTrendPoint[] = schoolDays.map((day) => {
@@ -362,13 +380,20 @@ function buildOperationalAlerts(kpis: NationalPlatformKpis): PlatformAlertItem[]
  * Aggregates only anonymous counts across active school schemas (zero PII exposure).
  */
 export async function getPlatformDashboardOverview(): Promise<PlatformDashboardOverview> {
+  if (
+    env.NODE_ENV !== 'test' &&
+    cachedDashboardOverview &&
+    cachedDashboardOverview.expiresAt > Date.now()
+  ) {
+    return cachedDashboardOverview.value;
+  }
+
   const controlData = await dbManager.withControlSchema(async (client) => {
     const schoolsRes = await client.query<SchoolAggregateRow>(
       `SELECT id, province, district, status::text AS status, schema_name
        FROM schools
        WHERE status != 'ARCHIVED'`
     );
-
     const parentRes = await client.query<ParentSummaryRow>(
       `SELECT
          COUNT(*)::text AS total_parents,
@@ -383,14 +408,12 @@ export async function getPlatformDashboardOverview(): Promise<PlatformDashboardO
        FROM central_parent_identities
        WHERE is_active = TRUE`
     );
-
     const jobsRes = await client.query<JobCountsRow>(
       `SELECT
          COUNT(*) FILTER (WHERE status IN ('QUEUED', 'IN_PROGRESS'))::text AS active_jobs,
          COUNT(*) FILTER (WHERE status = 'FAILED')::text AS failed_jobs
        FROM provisioning_jobs`
     );
-
     const activityRes = await client.query<ActivityRow>(
       `SELECT id, action, target_school_id, details, created_at
        FROM control_audit_logs
@@ -455,7 +478,7 @@ export async function getPlatformDashboardOverview(): Promise<PlatformDashboardO
         : new Date(row.created_at).toISOString(),
   }));
 
-  return {
+  const overview: PlatformDashboardOverview = {
     kpis,
     provinces,
     districts,
@@ -464,4 +487,13 @@ export async function getPlatformDashboardOverview(): Promise<PlatformDashboardO
     recentActivities,
     generatedAt: new Date().toISOString(),
   };
+
+  if (env.NODE_ENV !== 'test') {
+    cachedDashboardOverview = {
+      value: overview,
+      expiresAt: Date.now() + DASHBOARD_CACHE_TTL_MS,
+    };
+  }
+
+  return overview;
 }
