@@ -5,6 +5,8 @@ import { createHttpError } from '../../utils/http';
 import { hashNic } from '../students/nic-crypto.util';
 import type { LinkChildInput } from './link-child.schema';
 
+const MAX_PARENTS_PER_STUDENT = 2;
+
 interface ControlSchoolRow {
     id: string;
     name: string;
@@ -123,14 +125,20 @@ export async function linkChildToParent(req: Request, input: LinkChildInput) {
 
     const { student, guardianLink } = verification;
 
-    // 4. Insert association (idempotent) + audit log
+    // 4. Enforce max 2 active parent links per student, insert/reactivate association, and log audit
     const result = await dbManager.withControlSchema(async (client) => {
+        // Serialize concurrent link attempts for the same student within this transaction
+        await client.query(
+            `SELECT pg_advisory_xact_lock(hashtext($1::text))`,
+            [`link-child:${school.id}:${student.id}`]
+        );
+
         const existingRes = await client.query<ExistingAssociationRow>(
             `SELECT id, is_active
        FROM parent_student_associations
-       WHERE parent_identity_id = $1
+       WHERE parent_identity_id = $1::uuid
          AND school_id = $2
-         AND school_student_id = $3
+         AND school_student_id = $3::uuid
        LIMIT 1`,
             [parentIdentityId, school.id, student.id]
         );
@@ -141,6 +149,23 @@ export async function linkChildToParent(req: Request, input: LinkChildInput) {
                 409,
                 'CHILD_ALREADY_LINKED',
                 'This child is already linked to your parent account.'
+            );
+        }
+
+        const activeCountRes = await client.query<{ active_count: number | string }>(
+            `SELECT COUNT(*)::int AS active_count
+       FROM parent_student_associations
+       WHERE school_id = $1
+         AND school_student_id = $2::uuid
+         AND is_active = TRUE`,
+            [school.id, student.id]
+        );
+        const activeParentCount = Number(activeCountRes.rows[0]?.active_count ?? 0);
+        if (activeParentCount >= MAX_PARENTS_PER_STUDENT) {
+            throw createHttpError(
+                409,
+                'MAX_PARENTS_REACHED',
+                `This student is already linked to the maximum of ${MAX_PARENTS_PER_STUDENT} parent accounts. Unlink an existing parent account first to link another.`
             );
         }
 
@@ -206,4 +231,79 @@ export async function linkChildToParent(req: Request, input: LinkChildInput) {
         relationshipType: input.relationshipType,
         linkedVia: 'SELF_VERIFICATION',
     };
+}
+
+/**
+ * Unlinks (soft-deactivates) a child association for the authenticated parent
+ * and records a `'CHILD_UNLINKED'` security audit log in `control.parent_link_audit_logs`.
+ */
+export async function unlinkChildFromParent(
+    req: Request,
+    studentId: string,
+    schoolIdOrCode: string
+) {
+    const parentIdentityId = req.auth?.sub;
+    if (!parentIdentityId) {
+        throw createHttpError(401, 'UNAUTHORIZED', 'Parent authentication context is required.');
+    }
+    if (req.auth?.realm !== 'PARENT') {
+        throw createHttpError(403, 'FORBIDDEN_REALM', 'This endpoint requires PARENT realm.');
+    }
+
+    return dbManager.withControlSchema(async (client) => {
+        const schoolRes = await client.query<{ id: string }>(
+            `SELECT id
+       FROM schools
+       WHERE LOWER(id) = LOWER($1)
+          OR UPPER(code) = UPPER($1)
+       LIMIT 1`,
+            [schoolIdOrCode]
+        );
+        const resolvedSchoolId = schoolRes.rows[0]?.id ?? schoolIdOrCode;
+
+        const updated = await client.query<{
+            id: string;
+            school_guardian_id: string;
+        }>(
+            `UPDATE parent_student_associations
+       SET is_active = FALSE
+       WHERE parent_identity_id = $1::uuid
+         AND school_id = $2
+         AND school_student_id = $3::uuid
+         AND is_active = TRUE
+       RETURNING id, school_guardian_id`,
+            [parentIdentityId, resolvedSchoolId, studentId]
+        );
+
+        const row = updated.rows[0] ?? null;
+        if (!row) {
+            throw createHttpError(
+                404,
+                'ASSOCIATION_NOT_FOUND',
+                'No active student link was found for this account.'
+            );
+        }
+
+        await client.query(
+            `INSERT INTO parent_link_audit_logs (
+         parent_identity_id, school_id, school_student_id, school_guardian_id,
+         action, performed_by_type, performed_by_id, reason
+       ) VALUES ($1::uuid, $2, $3::uuid, $4::uuid, 'CHILD_UNLINKED', 'PARENT', $5::varchar, $6)`,
+            [
+                parentIdentityId,
+                resolvedSchoolId,
+                studentId,
+                row.school_guardian_id,
+                parentIdentityId,
+                'Unlinked by parent from mobile caregiver portal',
+            ]
+        );
+
+        return {
+            unlinked: true,
+            associationId: row.id,
+            schoolId: resolvedSchoolId,
+            studentId,
+        };
+    });
 }

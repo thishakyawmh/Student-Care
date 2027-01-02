@@ -5,7 +5,10 @@ import { listMyChildren } from '../../modules/parent-portal/children.service';
 import { asyncHandler, sendSuccess } from '../../utils/http';
 import { parseWithSchema } from '../../modules/auth/auth.schema';
 import { linkChildSchema } from '../../modules/parent-portal/link-child.schema';
-import { linkChildToParent } from '../../modules/parent-portal/link-child.service';
+import {
+    linkChildToParent,
+    unlinkChildFromParent,
+} from '../../modules/parent-portal/link-child.service';
 import {
     parentMonthlyCalendarQuerySchema,
     parentScanHistoryQuerySchema,
@@ -43,6 +46,15 @@ router.post(
         const input = parseWithSchema(linkChildSchema, req.body);
         const result = await linkChildToParent(req, input);
         sendSuccess(res, 201, result);
+    })
+);
+
+router.delete(
+    '/children/:studentId',
+    asyncHandler(async (req, res) => {
+        const { schoolId } = parseWithSchema(schoolIdQuerySchema, req.query);
+        const result = await unlinkChildFromParent(req, String(req.params.studentId), schoolId);
+        sendSuccess(res, 200, result, 'Student unlinked from parent account.');
     })
 );
 

@@ -4,7 +4,6 @@ import React, { useEffect, useState } from 'react';
 import {
     DataTable,
     Column,
-    StatusChip,
     InputField,
     ConfirmationModal,
 } from '@student-care/shared-ui';
@@ -193,14 +192,6 @@ export default function StaffDirectoryPage() {
                     <span className="text-[#1f1f1f] font-medium">{t.email}</span>
                     <span className="text-[#444746] font-mono">{t.phone}</span>
                 </div>
-            ),
-        },
-        {
-            key: 'status',
-            header: 'Status',
-            align: 'center',
-            render: (t) => (
-                <StatusChip status={t.status === 'ACTIVE' ? 'Active' : 'Suspended'} />
             ),
         },
         {

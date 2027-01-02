@@ -3,7 +3,7 @@
 import React, { useState, useMemo, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { DataTable, Column, StatusChip } from '@student-care/shared-ui';
+import { DataTable, Column } from '@student-care/shared-ui';
 import { getPlatformToken, mapRawSchoolToUi, platformApiRequest, RawPlatformSchool } from '@/lib/api-client';
 import { School } from '@student-care/shared-types';
 
@@ -133,12 +133,6 @@ function SchoolsDirectoryContent() {
                     {school.totalStudents.toLocaleString()}
                 </span>
             ),
-        },
-        {
-            key: 'status',
-            header: 'Status',
-            align: 'center',
-            render: (school) => <StatusChip status={school.status} />,
         },
         {
             key: 'actions',

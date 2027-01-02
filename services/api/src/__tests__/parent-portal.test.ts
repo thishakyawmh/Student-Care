@@ -101,7 +101,9 @@ describe('Parent Portal Endpoints (/api/v1/parent)', () => {
                     { id: 'sch_test_001', name: 'Test College', status: 'ACTIVE', schema_name: 'sc_school_sch_test_001' },
                 ],
             })
-            .mockResolvedValueOnce({ rows: [] })
+            .mockResolvedValueOnce({ rows: [] }) // pg_advisory_xact_lock
+            .mockResolvedValueOnce({ rows: [] }) // existing association lookup
+            .mockResolvedValueOnce({ rows: [{ active_count: 0 }] }) // active parent count < 2
             .mockResolvedValueOnce({ rows: [{ id: 'assoc-2' }] })
             .mockResolvedValueOnce({ rows: [] });
 
@@ -141,7 +143,9 @@ describe('Parent Portal Endpoints (/api/v1/parent)', () => {
                     { id: 'sch_ananda_colombo', name: 'Ananda College Colombo', status: 'ACTIVE', schema_name: 'sc_school_sch_ananda_colombo' },
                 ],
             })
-            .mockResolvedValueOnce({ rows: [] })
+            .mockResolvedValueOnce({ rows: [] }) // pg_advisory_xact_lock
+            .mockResolvedValueOnce({ rows: [] }) // existing association lookup
+            .mockResolvedValueOnce({ rows: [{ active_count: 1 }] }) // 2nd parent allowed
             .mockResolvedValueOnce({ rows: [{ id: 'assoc-3' }] })
             .mockResolvedValueOnce({ rows: [] });
 
@@ -258,5 +262,101 @@ describe('Parent Portal Endpoints (/api/v1/parent)', () => {
         expect(res.body.success).toBe(true);
         expect(res.body.data.month).toBe('2026-01');
         expect(res.body.data.days).toHaveLength(1);
+    });
+
+    it('DELETE /api/v1/parent/children/:studentId unlinks a student from parent account', async () => {
+        mockControlQuery
+            .mockResolvedValueOnce({ rows: [{ id: 'sch_test_001' }] })
+            .mockResolvedValueOnce({
+                rows: [{ id: 'assoc-1', school_guardian_id: 'grd-1' }],
+            })
+            .mockResolvedValueOnce({ rows: [] });
+
+        const res = await request(app).delete(
+            '/api/v1/parent/children/22222222-2222-2222-2222-222222222222?schoolId=sch_test_001'
+        );
+
+        expect(res.status).toBe(200);
+        expect(res.body.success).toBe(true);
+        expect(res.body.data.unlinked).toBe(true);
+        expect(res.body.data.studentId).toBe('22222222-2222-2222-2222-222222222222');
+    });
+
+    it('rejects linking a 3rd parent account when student already has 2 active linked parents', async () => {
+        currentParentId = 'parent-3';
+        mockControlQuery
+            .mockResolvedValueOnce({
+                rows: [
+                    { id: 'sch_test_001', name: 'Test College', status: 'ACTIVE', schema_name: 'sc_school_sch_test_001' },
+                ],
+            })
+            .mockResolvedValueOnce({ rows: [] }) // pg_advisory_xact_lock
+            .mockResolvedValueOnce({ rows: [] }) // parent-3 has no existing link
+            .mockResolvedValueOnce({ rows: [{ active_count: 2 }] }); // already at max (2)
+
+        mockSchoolQuery
+            .mockResolvedValueOnce({
+                rows: [
+                    {
+                        id: '22222222-2222-2222-2222-222222222222',
+                        admission_no: 'ADM-2026-001',
+                        name: 'Kasun Silva',
+                    },
+                ],
+            })
+            .mockResolvedValueOnce({
+                rows: [{ guardian_id: 'grd-1', relation: 'Guardian' }],
+            });
+
+        const res = await request(app)
+            .post('/api/v1/parent/link-child')
+            .send({
+                schoolId: 'sch_test_001',
+                admissionNo: 'ADM-2026-001',
+                guardianNic: '901234567V',
+            });
+
+        expect(res.status).toBe(409);
+        expect(res.body.success).toBe(false);
+        expect(res.body.error.code).toBe('MAX_PARENTS_REACHED');
+    });
+
+    it('rejects re-linking a previously unlinked parent if 2 other parents are now active', async () => {
+        currentParentId = 'parent-1';
+        mockControlQuery
+            .mockResolvedValueOnce({
+                rows: [
+                    { id: 'sch_test_001', name: 'Test College', status: 'ACTIVE', schema_name: 'sc_school_sch_test_001' },
+                ],
+            })
+            .mockResolvedValueOnce({ rows: [] }) // pg_advisory_xact_lock
+            .mockResolvedValueOnce({ rows: [{ id: 'assoc-old', is_active: false }] }) // inactive prior link
+            .mockResolvedValueOnce({ rows: [{ active_count: 2 }] }); // 2 active links already
+
+        mockSchoolQuery
+            .mockResolvedValueOnce({
+                rows: [
+                    {
+                        id: '22222222-2222-2222-2222-222222222222',
+                        admission_no: 'ADM-2026-001',
+                        name: 'Kasun Silva',
+                    },
+                ],
+            })
+            .mockResolvedValueOnce({
+                rows: [{ guardian_id: 'grd-1', relation: 'Father' }],
+            });
+
+        const res = await request(app)
+            .post('/api/v1/parent/link-child')
+            .send({
+                schoolId: 'sch_test_001',
+                admissionNo: 'ADM-2026-001',
+                guardianNic: '901234567V',
+            });
+
+        expect(res.status).toBe(409);
+        expect(res.body.success).toBe(false);
+        expect(res.body.error.code).toBe('MAX_PARENTS_REACHED');
     });
 });

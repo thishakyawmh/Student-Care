@@ -248,6 +248,21 @@ export default function App() {
     void syncLiveParentPortal();
   };
 
+  const handleUnlinkStudent = (studentId: string) => {
+    setChildrenList((prev) => {
+      const remaining = prev.filter((c) => c.id !== studentId);
+      setActiveChildId((currentId) => {
+        if (currentId !== studentId) return currentId;
+        return remaining[0]?.id ?? '';
+      });
+      if (remaining.length === 0) {
+        setSchoolNotices([]);
+      }
+      return remaining;
+    });
+    void syncLiveParentPortal();
+  };
+
   if (!fontsLoaded && !fontError) {
     return (
       <SafeAreaView style={styles.loadingContainer}>
@@ -296,6 +311,7 @@ export default function App() {
             setIsAuthenticated(false);
           }}
           onLinkStudentSuccess={handleLinkStudentSuccess}
+          onUnlinkStudent={handleUnlinkStudent}
           initialOpenLinkModal={openLinkChildOnProfile}
         />
       </SafeAreaView>

@@ -16,7 +16,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { m3Shape, m3Elevation, m3Typography, m3FontFamily } from '../theme/tokens';
 import { LinkedChild } from '../types/parent-types';
-import { getParentSession, linkChildViaApi } from '../services/parent-api';
+import { getParentSession, linkChildViaApi, unlinkChildViaApi } from '../services/parent-api';
 
 interface ProfileScreenProps {
   childrenList: LinkedChild[];
@@ -25,6 +25,7 @@ interface ProfileScreenProps {
   onBack: () => void;
   onLogout: () => void;
   onLinkStudentSuccess: (newChild: LinkedChild) => void;
+  onUnlinkStudent?: (studentId: string) => void;
   initialOpenLinkModal?: boolean;
 }
 
@@ -35,6 +36,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onBack,
   onLogout,
   onLinkStudentSuccess,
+  onUnlinkStudent,
   initialOpenLinkModal = false,
 }) => {
   const [showLinkModal, setShowLinkModal] = useState(initialOpenLinkModal);
@@ -45,6 +47,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [selectedLanguage, setSelectedLanguage] = useState<'English' | 'Sinhala' | 'Tamil'>('English');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isLinking, setIsLinking] = useState(false);
+  const [unlinkingId, setUnlinkingId] = useState<string | null>(null);
 
   const sessionUser = getParentSession()?.user;
   const displayName = sessionUser?.fullName || 'Parent Account';
@@ -131,6 +134,37 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     );
   };
 
+  const handleUnlinkConfirm = (child: LinkedChild) => {
+    if (!child.schoolId || unlinkingId) return;
+    Alert.alert(
+      'Unlink Student',
+      `Remove ${child.name} (${child.admissionNo}) from your parent account? You can re-link later using your School Code, Admission Number, and NIC.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Unlink',
+          style: 'destructive',
+          onPress: async () => {
+            setUnlinkingId(child.id);
+            try {
+              await unlinkChildViaApi(child.id, child.schoolId!);
+              onUnlinkStudent?.(child.id);
+              setToastMessage(`${child.name} unlinked from your account.`);
+              setTimeout(() => setToastMessage(null), 4000);
+            } catch (err) {
+              Alert.alert(
+                'Unlink Failed',
+                err instanceof Error ? err.message : 'Could not unlink student.'
+              );
+            } finally {
+              setUnlinkingId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   return (
     <View style={styles.root}>
       {/* Google Account Modal Top App Bar */}
@@ -203,30 +237,57 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </View>
 
           <View style={styles.childrenList}>
-            {childrenList.map((c) => {
-              const isActive = c.id === activeChildId;
-              return (
-                <TouchableOpacity
-                  key={c.id}
-                  style={[styles.childItem, isActive && styles.childItemActive]}
-                  onPress={() => onSelectChild(c.id)}
-                  activeOpacity={0.75}
-                >
-                  <View style={styles.childInfo}>
-                    <Text style={styles.childItemName}>{c.name}</Text>
-                    <Text style={styles.childItemSchool}>{c.schoolName}</Text>
-                    <Text style={styles.childItemMeta}>
-                      {c.section} • Adm: {c.admissionNo}
-                    </Text>
-                  </View>
-                  <View style={[styles.verifiedChip, isActive && styles.verifiedChipActive]}>
-                    <Text style={[styles.verifiedChipText, isActive && styles.verifiedChipTextActive]}>
-                      {isActive ? 'Active' : 'Linked'}
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
+            {childrenList.length === 0 ? (
+              <Text style={styles.emptyChildrenText}>
+                No students linked yet. Tap Link Child to add a student.
+              </Text>
+            ) : (
+              childrenList.map((c) => {
+                const isActive = c.id === activeChildId;
+                const isUnlinking = unlinkingId === c.id;
+                return (
+                  <TouchableOpacity
+                    key={c.id}
+                    style={[styles.childItem, isActive && styles.childItemActive]}
+                    onPress={() => onSelectChild(c.id)}
+                    activeOpacity={0.75}
+                  >
+                    <View style={styles.childInfo}>
+                      <Text style={styles.childItemName}>{c.name}</Text>
+                      <Text style={styles.childItemSchool}>{c.schoolName}</Text>
+                      <Text style={styles.childItemMeta}>
+                        {c.section} • Adm: {c.admissionNo}
+                      </Text>
+                    </View>
+                    <View style={styles.childActionsRow}>
+                      <View style={[styles.verifiedChip, isActive && styles.verifiedChipActive]}>
+                        <Text
+                          style={[
+                            styles.verifiedChipText,
+                            isActive && styles.verifiedChipTextActive,
+                          ]}
+                        >
+                          {isActive ? 'Active' : 'Linked'}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        style={styles.unlinkBtn}
+                        onPress={() => handleUnlinkConfirm(c)}
+                        disabled={isUnlinking}
+                        activeOpacity={0.75}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Unlink ${c.name}`}
+                      >
+                        <MaterialIcons name="link-off" size={14} color={colors.danger} />
+                        <Text style={styles.unlinkBtnText}>
+                          {isUnlinking ? '...' : 'Unlink'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })
+            )}
           </View>
         </View>
 
@@ -301,7 +362,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 <View style={styles.modalHeaderText}>
                   <Text style={styles.modalTitle}>Link Child</Text>
                   <Text style={styles.formDesc}>
-                    Enter your school and verification details to link a student.
+                    Enter your school and verification details to link a student (up to 2 parent accounts per student).
                   </Text>
                 </View>
                 <TouchableOpacity
@@ -669,6 +730,30 @@ const styles = StyleSheet.create({
   },
   verifiedChipTextActive: {
     color: colors.onPrimary,
+  },
+  emptyChildrenText: {
+    ...m3Typography.bodySmall,
+    color: colors.onSurfaceVariant,
+    paddingVertical: 6,
+  },
+  childActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  unlinkBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.dangerSurface,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: m3Shape.full,
+  },
+  unlinkBtnText: {
+    ...m3Typography.labelSmall,
+    fontSize: 11,
+    color: colors.danger,
   },
   segmentedBar: {
     flexDirection: 'row',

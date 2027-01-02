@@ -333,6 +333,18 @@ export async function linkChildViaApi(input: {
   });
 }
 
+export async function unlinkChildViaApi(
+  studentId: string,
+  schoolId: string
+): Promise<{ unlinked: boolean; schoolId: string; studentId: string }> {
+  return parentApiRequest<{ unlinked: boolean; schoolId: string; studentId: string }>(
+    `/api/v1/parent/children/${encodeURIComponent(studentId)}?schoolId=${encodeURIComponent(schoolId)}`,
+    {
+      method: 'DELETE',
+    }
+  );
+}
+
 export interface ApiCalendarResponse {
   summary: {
     totalDays: number;
