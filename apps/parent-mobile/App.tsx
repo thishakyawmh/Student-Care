@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   SafeAreaView,
   StatusBar,
@@ -8,6 +8,8 @@ import {
   TouchableOpacity,
   Platform,
   ActivityIndicator,
+  AppState,
+  Vibration,
 } from 'react-native';
 import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -25,9 +27,18 @@ import {
   fetchChildNotices,
   fetchChildResults,
   fetchLinkedChildren,
+  fetchParentNotifications,
   isParentLiveSession,
   logoutParentAccount,
+  markAllParentNotificationsRead,
+  markParentNotificationRead,
+  ParentGateNotification,
 } from './src/services/parent-api';
+import {
+  initializeParentNotifications,
+  subscribeToNotificationEvents,
+  triggerLocalGateNotification,
+} from './src/services/notifications';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { AttendanceScreen } from './src/screens/AttendanceScreen';
@@ -70,23 +81,97 @@ export default function App() {
   const [openLinkChildOnProfile, setOpenLinkChildOnProfile] = useState(false);
   const [childrenList, setChildrenList] = useState<LinkedChild[]>([]);
   const [activeChildId, setActiveChildId] = useState<string>('');
-  const [notices, setNotices] = useState<ParentNotice[]>([]);
+  const [schoolNotices, setSchoolNotices] = useState<ParentNotice[]>([]);
+  const [gateNotifications, setGateNotifications] = useState<ParentGateNotification[]>([]);
   const [showChildSwitcher, setShowChildSwitcher] = useState(false);
+  const seenNotificationIdsRef = useRef<Set<string>>(new Set());
+  const initialPollDoneRef = useRef(false);
+
+  const syncGateNotifications = async () => {
+    if (!isParentLiveSession()) return;
+    try {
+      const res = await fetchParentNotifications(30);
+      const list = res.notifications ?? [];
+      if (initialPollDoneRef.current) {
+        const incoming = list.find(
+          (n) => !n.isRead && !seenNotificationIdsRef.current.has(n.id)
+        );
+        if (incoming) {
+          Vibration.vibrate([0, 180, 90, 180]);
+          void triggerLocalGateNotification({
+            title: incoming.title,
+            body: incoming.body,
+            data: incoming.data,
+          });
+          void syncLiveParentPortal();
+        }
+      }
+      for (const n of list) {
+        seenNotificationIdsRef.current.add(n.id);
+      }
+      initialPollDoneRef.current = true;
+      setGateNotifications(list);
+    } catch {
+      // Keep existing feed on transient network drop
+    }
+  };
 
   const syncLiveParentPortal = async () => {
     if (!isParentLiveSession()) return;
     try {
       const apiChildren = await fetchLinkedChildren();
-      setChildrenList(apiChildren);
+      setChildrenList((prev) =>
+        apiChildren.map((nextChild) => {
+          const existing = prev.find((c) => c.id === nextChild.id);
+          return existing
+            ? {
+                ...nextChild,
+                terms: existing.terms,
+                marks: existing.marks,
+                termAverage: existing.termAverage,
+              }
+            : nextChild;
+        })
+      );
       if (apiChildren.length > 0) {
         setActiveChildId((prev) =>
           apiChildren.some((c) => c.id === prev) ? prev : apiChildren[0].id
         );
       }
     } catch {
-      setChildrenList([]);
+      // Preserve existing state if transient error occurs
     }
   };
+
+  useEffect(() => {
+    if (!isAuthenticated || !isParentLiveSession()) return;
+    void initializeParentNotifications();
+    void syncGateNotifications();
+    const timer = setInterval(() => {
+      void syncGateNotifications();
+    }, 6000);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void syncGateNotifications();
+        void syncLiveParentPortal();
+      }
+    });
+    const unsubscribeNotifications = subscribeToNotificationEvents({
+      onReceiveRemote: () => {
+        void syncGateNotifications();
+        void syncLiveParentPortal();
+      },
+      onTapNotification: () => {
+        setActiveTab('ATTENDANCE');
+        void syncLiveParentPortal();
+      },
+    });
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+      unsubscribeNotifications();
+    };
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (!isAuthenticated || !isParentLiveSession()) return;
@@ -112,7 +197,7 @@ export default function App() {
         );
       }
       if (resNotices.status === 'fulfilled') {
-        setNotices(resNotices.value);
+        setSchoolNotices(resNotices.value);
       }
     });
   }, [activeChildId, isAuthenticated]);
@@ -120,16 +205,41 @@ export default function App() {
   const activeChild =
     childrenList.find((c) => c.id === activeChildId) || childrenList[0];
 
+  const mappedGateNotices: ParentNotice[] = gateNotifications.map((gn) => ({
+    id: gn.id,
+    title: gn.title,
+    content: gn.body,
+    schoolName: gn.schoolName || 'School Gate',
+    priority: gn.data?.attendanceStatus === 'LATE' ? 'URGENT' : 'NORMAL',
+    date: new Date(gn.createdAt).toLocaleTimeString('en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+    }),
+    isRead: gn.isRead,
+  }));
+
+  const notices: ParentNotice[] = [...mappedGateNotices, ...schoolNotices];
+
   const unreadCount = notices.filter((n) => !n.isRead).length;
 
   const handleMarkNoticeRead = (noticeId: string) => {
-    setNotices((prev) =>
+    const isGateNotif = gateNotifications.some((gn) => gn.id === noticeId);
+    if (isGateNotif) {
+      setGateNotifications((prev) =>
+        prev.map((gn) => (gn.id === noticeId ? { ...gn, isRead: true } : gn))
+      );
+      void markParentNotificationRead(noticeId).catch(() => {});
+      return;
+    }
+    setSchoolNotices((prev) =>
       prev.map((n) => (n.id === noticeId ? { ...n, isRead: true } : n))
     );
   };
 
   const handleMarkAllNoticesRead = () => {
-    setNotices((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    setGateNotifications((prev) => prev.map((gn) => ({ ...gn, isRead: true })));
+    setSchoolNotices((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    void markAllParentNotificationsRead().catch(() => {});
   };
 
   const handleLinkStudentSuccess = (newChild: LinkedChild) => {
@@ -179,7 +289,10 @@ export default function App() {
             setOpenLinkChildOnProfile(false);
             setChildrenList([]);
             setActiveChildId('');
-            setNotices([]);
+            setSchoolNotices([]);
+            setGateNotifications([]);
+            seenNotificationIdsRef.current.clear();
+            initialPollDoneRef.current = false;
             setIsAuthenticated(false);
           }}
           onLinkStudentSuccess={handleLinkStudentSuccess}
@@ -189,38 +302,10 @@ export default function App() {
     );
   }
 
-  if (!activeChild) {
-    return (
-      <SafeAreaView style={styles.safeArea}>
-        <ExpoStatusBar style="dark" />
-        <View style={styles.emptyPortalBox}>
-          <MaterialIcons name="person-add-alt-1" size={40} color={colors.primary} />
-          <Text style={styles.emptyPortalTitle}>No Linked Students</Text>
-          <Text style={styles.emptyPortalSub}>
-            Link your child using your School ID, Admission Number, and NIC to view live records.
-          </Text>
-          <TouchableOpacity
-            style={styles.emptyPortalBtn}
-            onPress={() => {
-              setOpenLinkChildOnProfile(true);
-              setShowProfileScreen(true);
-            }}
-          >
-            <Text style={styles.emptyPortalBtnText}>Link a Student</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.emptyPortalSecondaryBtn}
-            onPress={async () => {
-              await logoutParentAccount();
-              setIsAuthenticated(false);
-            }}
-          >
-            <Text style={styles.emptyPortalSecondaryText}>Sign Out</Text>
-          </TouchableOpacity>
-        </View>
-      </SafeAreaView>
-    );
-  }
+  const openLinkStudentFlow = () => {
+    setOpenLinkChildOnProfile(true);
+    setShowProfileScreen(true);
+  };
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -234,6 +319,7 @@ export default function App() {
             notices={notices}
             onOpenChildSwitcher={() => setShowChildSwitcher(true)}
             onOpenProfile={() => setShowProfileScreen(true)}
+            onLinkStudent={openLinkStudentFlow}
             onNavigateTab={(tab) => setActiveTab(tab)}
           />
         )}
@@ -241,20 +327,24 @@ export default function App() {
           <AttendanceScreen
             child={activeChild}
             onOpenProfile={() => setShowProfileScreen(true)}
+            onLinkStudent={openLinkStudentFlow}
           />
         )}
         {activeTab === 'RESULTS' && (
           <ResultsScreen
             child={activeChild}
             onOpenProfile={() => setShowProfileScreen(true)}
+            onLinkStudent={openLinkStudentFlow}
           />
         )}
         {activeTab === 'NOTICES' && (
           <NoticesScreen
             notices={notices}
+            hasLinkedChild={Boolean(activeChild)}
             onMarkRead={handleMarkNoticeRead}
             onMarkAllRead={handleMarkAllNoticesRead}
             onOpenProfile={() => setShowProfileScreen(true)}
+            onLinkStudent={openLinkStudentFlow}
           />
         )}
       </View>
@@ -393,43 +483,5 @@ const styles = StyleSheet.create({
   tabLabelInactive: {
     fontFamily: m3FontFamily.medium,
     color: colors.onSurfaceVariant,
-  },
-  emptyPortalBox: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 28,
-    gap: 10,
-  },
-  emptyPortalTitle: {
-    fontFamily: m3FontFamily.bold,
-    fontSize: 20,
-    color: colors.onSurface,
-  },
-  emptyPortalSub: {
-    fontFamily: m3FontFamily.regular,
-    fontSize: 13,
-    color: colors.onSurfaceVariant,
-    textAlign: 'center',
-    marginBottom: 8,
-  },
-  emptyPortalBtn: {
-    backgroundColor: colors.primary,
-    borderRadius: m3Shape.full,
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-  },
-  emptyPortalBtnText: {
-    fontFamily: m3FontFamily.semiBold,
-    fontSize: 14,
-    color: colors.onPrimary,
-  },
-  emptyPortalSecondaryBtn: {
-    paddingVertical: 10,
-  },
-  emptyPortalSecondaryText: {
-    fontFamily: m3FontFamily.semiBold,
-    fontSize: 13,
-    color: colors.primary,
   },
 });

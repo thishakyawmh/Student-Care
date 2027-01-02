@@ -89,11 +89,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       });
 
       const newChild: LinkedChild = {
-        id: res.studentId,
+        id: res.student?.id || res.studentId || '',
         schoolId: res.schoolId,
-        name: `Student (${admissionNo.trim().toUpperCase()})`,
-        admissionNo: admissionNo.trim().toUpperCase(),
-        schoolName: res.schoolId,
+        name: res.student?.name || `Student (${admissionNo.trim().toUpperCase()})`,
+        admissionNo: res.student?.admissionNo || admissionNo.trim().toUpperCase(),
+        schoolName: res.schoolName || res.schoolId,
         grade: 'Grade',
         section: 'Class',
         teacherName: 'Class Teacher',
@@ -323,10 +323,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
               <View style={styles.modalFields}>
                 <View style={styles.fieldGroup}>
-                  <Text style={styles.inputLabel}>School ID *</Text>
+                  <Text style={styles.inputLabel}>School Code or ID *</Text>
                   <TextInput
                     style={styles.input}
-                    placeholder="e.g., SCH-COL-001"
+                    placeholder="e.g., COL-ANA-01"
                     placeholderTextColor={colors.textMuted}
                     value={schoolId}
                     onChangeText={(text) => {

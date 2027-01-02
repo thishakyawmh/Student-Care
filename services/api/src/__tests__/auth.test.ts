@@ -376,6 +376,99 @@ describe('Auth Flows, JWT Middleware & Tenant Schema Isolation', () => {
       expect(dupRes.body.error.code).toBe('ACCOUNT_EXISTS');
     });
 
+    it('blocks unverified parent login, verifies email code, and resets forgotten password', async () => {
+      // Unverified login returns 403 EMAIL_NOT_VERIFIED
+      vi.spyOn(dbManager, 'withControlSchema').mockImplementationOnce(async (fn) =>
+        fn(
+          createMockClient(async () => ({
+            rows: [
+              {
+                id: 'parent-verify-1',
+                full_name: 'Nimal Perera',
+                email: 'nimal@gmail.com',
+                phone_number: '+94771112233',
+                password_hash: validPasswordHash,
+                is_email_verified: false,
+                is_active: true,
+              },
+            ],
+          }))
+        )
+      );
+
+      const unverifiedLogin = await request(app)
+        .post('/api/v1/auth/parent/login')
+        .send({ email: 'nimal@gmail.com', password: 'StrongPass@2026' });
+      expect(unverifiedLogin.status).toBe(403);
+      expect(unverifiedLogin.body.error.code).toBe('EMAIL_NOT_VERIFIED');
+
+      // Email verification succeeds for valid 6-digit code
+      const validOtp = '654321';
+      vi.spyOn(dbManager, 'withControlSchema').mockImplementationOnce(async (fn) =>
+        fn(
+          createMockClient(async (sql) => {
+            if (sql.includes('FROM central_parent_identities')) {
+              return {
+                rows: [{ id: 'parent-verify-1', email: 'nimal@gmail.com', is_email_verified: false }],
+              };
+            }
+            if (sql.includes('FROM parent_verification_codes')) {
+              return {
+                rows: [
+                  {
+                    id: 'otp-1',
+                    code_hash: hashToken(validOtp),
+                    expires_at: new Date(Date.now() + 60_000).toISOString(),
+                  },
+                ],
+              };
+            }
+            return { rows: [], rowCount: 1 };
+          })
+        )
+      );
+
+      const verifyRes = await request(app)
+        .post('/api/v1/auth/parent/verify-email')
+        .send({ email: 'nimal@gmail.com', code: validOtp });
+      expect(verifyRes.status).toBe(200);
+      expect(verifyRes.body.data.verified).toBe(true);
+
+      // Forgot-password + reset-password succeeds
+      const resetOtp = '123987';
+      vi.spyOn(dbManager, 'withControlSchema').mockImplementationOnce(async (fn) =>
+        fn(
+          createMockClient(async (sql) => {
+            if (sql.includes('FROM central_parent_identities')) {
+              return { rows: [{ id: 'parent-verify-1' }] };
+            }
+            if (sql.includes('FROM parent_verification_codes')) {
+              return {
+                rows: [
+                  {
+                    id: 'otp-reset-1',
+                    code_hash: hashToken(resetOtp),
+                    expires_at: new Date(Date.now() + 60_000).toISOString(),
+                  },
+                ],
+              };
+            }
+            return { rows: [], rowCount: 1 };
+          })
+        )
+      );
+
+      const resetRes = await request(app)
+        .post('/api/v1/auth/parent/reset-password')
+        .send({
+          email: 'nimal@gmail.com',
+          code: resetOtp,
+          newPassword: 'NewStrongPass@2026',
+        });
+      expect(resetRes.status).toBe(200);
+      expect(resetRes.body.data.reset).toBe(true);
+    });
+
     it('rotates refresh tokens and rejects already-revoked tokens', async () => {
       const { token: validRefresh } = signRefreshToken({
         sub: 'parent-1',

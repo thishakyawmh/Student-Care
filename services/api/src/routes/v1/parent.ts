@@ -17,6 +17,13 @@ import {
 import { z } from 'zod';
 import { getParentTermResults } from '../../modules/parent-portal/parent-results.service';
 import { getParentNotices } from '../../modules/parent-portal/parent-notices.service';
+import {
+    listMyParentNotifications,
+    markAllParentNotificationsRead,
+    markParentNotificationRead,
+    registerParentPushToken,
+    registerPushTokenSchema,
+} from '../../modules/parent-portal/parent-notifications.service';
 
 const router = Router();
 
@@ -75,6 +82,40 @@ router.get(
     asyncHandler(async (req, res) => {
         const { schoolId } = parseWithSchema(schoolIdQuerySchema, req.query);
         const result = await getParentNotices(req, String(req.params.studentId), schoolId);
+        sendSuccess(res, 200, result);
+    })
+);
+
+router.post(
+    '/push-token',
+    asyncHandler(async (req, res) => {
+        const input = parseWithSchema(registerPushTokenSchema, req.body);
+        const result = await registerParentPushToken(req, input);
+        sendSuccess(res, 200, result);
+    })
+);
+
+router.get(
+    '/notifications',
+    asyncHandler(async (req, res) => {
+        const limit = Number(req.query.limit) || 30;
+        const result = await listMyParentNotifications(req, limit);
+        sendSuccess(res, 200, result);
+    })
+);
+
+router.post(
+    '/notifications/read-all',
+    asyncHandler(async (req, res) => {
+        const result = await markAllParentNotificationsRead(req);
+        sendSuccess(res, 200, result);
+    })
+);
+
+router.post(
+    '/notifications/:notificationId/read',
+    asyncHandler(async (req, res) => {
+        const result = await markParentNotificationRead(req, String(req.params.notificationId));
         sendSuccess(res, 200, result);
     })
 );

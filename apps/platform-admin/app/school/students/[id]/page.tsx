@@ -30,7 +30,22 @@ export default function StudentProfilePage() {
             return;
         }
         let cancelled = false;
-        apiRequest<{ id: string; admissionNo: string; name: string; gender?: string; gradeName?: string; section?: string; rollNo?: number | string; dob?: string; guardianName?: string; guardianPhone?: string; status?: string }>(
+        apiRequest<{
+            id: string;
+            admissionNo: string;
+            name: string;
+            gender?: string;
+            gradeName?: string;
+            section?: string;
+            rollNo?: number | string;
+            dob?: string;
+            address?: string;
+            guardianName?: string;
+            guardianPhone?: string;
+            guardianRelation?: string;
+            todayStatus?: string;
+            status?: string;
+        }>(
             `/api/v1/students/${encodeURIComponent(decodedId)}`
         )
             .then((s) => {
@@ -43,13 +58,20 @@ export default function StudentProfilePage() {
                     grade: s.gradeName || '—',
                     section: s.section || '—',
                     rollNo: Number(s.rollNo) || 1,
-                    dob: s.dob || '',
+                    dob: s.dob ? String(s.dob).slice(0, 10) : '',
                     guardianName: s.guardianName || '—',
                     guardianPhone: s.guardianPhone || '—',
-                    guardianRelation: 'Guardian',
-                    address: '',
+                    guardianRelation: s.guardianRelation || 'Guardian',
+                    address: s.address || '—',
                     attendanceRate: 0,
-                    todayStatus: 'PRESENT',
+                    todayStatus:
+                        s.todayStatus === 'PRESENT'
+                            ? 'PRESENT'
+                            : s.todayStatus === 'LATE'
+                            ? 'LATE'
+                            : s.todayStatus === 'EXCUSED'
+                            ? 'EXCUSED'
+                            : 'ABSENT',
                     status: s.status === 'SUSPENDED' ? 'SUSPENDED' : s.status === 'TRANSFERRED' ? 'TRANSFERRED' : 'ACTIVE',
                 });
             })

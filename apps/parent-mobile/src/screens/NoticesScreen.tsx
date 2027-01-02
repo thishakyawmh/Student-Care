@@ -10,20 +10,25 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { m3Shape, m3Typography, m3FontFamily } from '../theme/tokens';
 import { MaterialTopBar } from '../components/MaterialTopBar';
+import { LinkStudentPromptCard } from '../components/LinkStudentPromptCard';
 import { ParentNotice } from '../types/parent-types';
 
 interface NoticesScreenProps {
   notices: ParentNotice[];
+  hasLinkedChild?: boolean;
   onMarkRead: (noticeId: string) => void;
   onMarkAllRead: () => void;
   onOpenProfile: () => void;
+  onLinkStudent: () => void;
 }
 
 export const NoticesScreen: React.FC<NoticesScreenProps> = ({
   notices,
+  hasLinkedChild = false,
   onMarkRead,
   onMarkAllRead,
   onOpenProfile,
+  onLinkStudent,
 }) => {
   const [expandedId, setExpandedId] = useState<string | null>(notices[0]?.id ?? null);
   const [filter, setFilter] = useState<'ALL' | 'UNREAD' | 'EMERGENCY'>('ALL');
@@ -46,6 +51,13 @@ export const NoticesScreen: React.FC<NoticesScreenProps> = ({
         title="Notices"
         onOpenProfile={onOpenProfile}
       />
+
+      {!hasLinkedChild ? (
+        <LinkStudentPromptCard
+          message="Link a student to receive school circulars, attendance alerts, and urgent advisories."
+          onLinkStudent={onLinkStudent}
+        />
+      ) : null}
 
       {/* Google Files-inspired Filter Chips + Mark Read */}
       <View style={styles.filterHeaderRow}>

@@ -2,9 +2,11 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { ConfirmationModal } from '@student-care/shared-ui';
+import { BackButton } from './BackButton';
 import {
+    apiRequest,
     getSchoolToken,
     getStoredSchoolUser,
     logoutSchoolStaff,
@@ -17,8 +19,6 @@ interface SchoolAdminShellProps {
 
 export const SchoolAdminShell: React.FC<SchoolAdminShellProps> = ({ children }) => {
     const pathname = usePathname();
-    const router = useRouter();
-    const [isCollapsed, setIsCollapsed] = useState(false);
     const [mobileOpen, setMobileOpen] = useState(false);
     const [showLogoutModal, setShowLogoutModal] = useState(false);
     const [authUser, setAuthUser] = useState<SchoolAuthUser | null>(null);
@@ -27,10 +27,41 @@ export const SchoolAdminShell: React.FC<SchoolAdminShellProps> = ({ children }) 
     useEffect(() => {
         setMobileOpen(false);
         const token = getSchoolToken();
-        setAuthUser(getStoredSchoolUser());
+        const stored = getStoredSchoolUser();
+        setAuthUser(stored);
         setIsLiveSession(Boolean(token));
         if (!token) {
             window.location.replace('/login/school');
+            return;
+        }
+        if (!stored?.schoolCode) {
+            let cancelled = false;
+            apiRequest<{ schoolCode?: string; schoolName?: string }>('/api/v1/school-settings')
+                .then((settings) => {
+                    if (cancelled || !settings?.schoolCode) return;
+                    const updated: SchoolAuthUser = {
+                        ...(stored ?? {
+                            id: '',
+                            email: '',
+                            fullName: 'School Staff',
+                            role: 'SCHOOL_STAFF',
+                            realm: 'SCHOOL',
+                            permissions: [],
+                        }),
+                        schoolCode: settings.schoolCode,
+                        ...(settings.schoolName ? { schoolName: settings.schoolName } : {}),
+                    };
+                    setAuthUser(updated);
+                    if (typeof window !== 'undefined') {
+                        localStorage.setItem('sc_school_user', JSON.stringify(updated));
+                    }
+                })
+                .catch(() => {
+                    // Best-effort backfill of schoolCode for older sessions
+                });
+            return () => {
+                cancelled = true;
+            };
         }
     }, [pathname]);
 
@@ -137,25 +168,6 @@ export const SchoolAdminShell: React.FC<SchoolAdminShellProps> = ({ children }) 
         },
     ];
 
-    const getBreadcrumbs = () => {
-        if (pathname === '/school') return ['Dashboard'];
-        if (pathname?.startsWith('/school/students/')) return ['Student Directory', 'Student Profile'];
-        if (pathname?.startsWith('/school/students')) return ['Student Directory'];
-        if (pathname?.startsWith('/school/attendance/teacher')) return ['Daily Attendance', 'Teacher Roll Call'];
-        if (pathname?.startsWith('/school/attendance')) return ['Daily Attendance Register'];
-        if (pathname?.startsWith('/school/assessments')) return ['Assessments & Mark Entry'];
-        if (pathname?.startsWith('/school/academics')) return ['Manage Classes'];
-        if (pathname?.startsWith('/school/staff')) return ['Staff Directory'];
-        if (pathname?.startsWith('/school/guardians')) return ['Guardian Directory'];
-        if (pathname?.startsWith('/school/notices')) return ['School Notices'];
-        if (pathname?.startsWith('/school/reports')) return ['Reports and Analytics'];
-        if (pathname?.startsWith('/school/settings')) return ['School Settings'];
-        return ['Dashboard'];
-    };
-
-    const breadcrumbs = getBreadcrumbs();
-    const isDashboard = pathname === '/school';
-
     if (pathname?.startsWith('/login')) {
         return <>{children}</>;
     }
@@ -171,48 +183,60 @@ export const SchoolAdminShell: React.FC<SchoolAdminShellProps> = ({ children }) 
                 />
             )}
 
-            {/* Responsive Left Sidebar */}
+            {/* Fixed-Width Left Sidebar */}
             <aside
-                className={`fixed inset-y-0 left-0 lg:static h-screen flex-shrink-0 bg-[#f0f4f9] border-r border-[#e2e7ee] lg:border-r-0 flex flex-col justify-between transition-all duration-200 z-50 lg:z-30 select-none ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-                    } ${isCollapsed ? 'w-20' : 'w-64'}`}
+                className={`fixed inset-y-0 left-0 lg:static h-screen w-64 flex-shrink-0 bg-[#f0f4f9] border-r border-[#e2e7ee] lg:border-r-0 flex flex-col justify-between transition-transform duration-200 z-50 lg:z-30 select-none ${
+                    mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+                }`}
             >
                 <div className="flex flex-col flex-1 min-h-0 overflow-y-auto">
                     {/* Brand header */}
-                    <div className="h-[72px] px-4 flex items-center justify-between flex-shrink-0">
-                        <Link href="/school" className="flex items-center gap-3 overflow-hidden group">
-                            <div className="w-10 h-10 rounded-2xl bg-white border border-[#e2e7ee] flex items-center justify-center p-1 shadow-sm group-hover:border-[#c2d7fa] transition-colors flex-shrink-0">
-                                <img src="/logo.png" alt="Student Care" className="w-full h-full object-contain" />
+                    <div className="pt-5 pb-4 pl-5 pr-4 flex items-center justify-start flex-shrink-0">
+                        <Link href="/school" className="flex items-center gap-3.5 overflow-hidden group">
+                            <img
+                                src="/logo.png"
+                                alt="Student Care"
+                                className="w-14 h-14 object-contain flex-shrink-0 transition-transform group-hover:scale-105"
+                            />
+                            <div className="flex flex-col truncate">
+                                <span className="font-semibold text-[17px] text-[#1f1f1f] leading-tight truncate">
+                                    Student Care
+                                </span>
+                                <span className="text-[11px] font-semibold text-[#0b57d0] tracking-wider uppercase mt-0.5">
+                                    School Admin
+                                </span>
                             </div>
-                            {!isCollapsed && (
-                                <div className="flex flex-col truncate">
-                                    <span className="font-medium text-sm text-[#1f1f1f] leading-tight truncate">
-                                        Student Care
-                                    </span>
-                                    <span className="text-[10px] font-semibold text-[#0b57d0] tracking-wider uppercase">
-                                        School Admin
-                                    </span>
-                                </div>
-                            )}
                         </Link>
-                        <button
-                            type="button"
-                            onClick={() => setIsCollapsed(!isCollapsed)}
-                            aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-                            className="hidden lg:inline-flex p-2 rounded-full text-[#444746] hover:bg-[#e1e6ed] transition-colors"
-                            title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-                        >
-                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                {isCollapsed ? (
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 5l7 7-7 7M5 5l7 7-7 7" />
-                                ) : (
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
-                                )}
-                            </svg>
-                        </button>
+                    </div>
+
+                    {/* School Name & Code Card */}
+                    <div className="px-3 pb-3 flex-shrink-0">
+                        <div className="p-3 rounded-2xl bg-white border border-[#e2e7ee] shadow-[0_1px_2px_rgba(60,64,67,0.06)] space-y-2">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="w-8 h-8 rounded-full bg-[#0b57d0] text-white flex items-center justify-center font-medium text-xs flex-shrink-0">
+                                    {(authUser?.schoolName || 'SC').substring(0, 2).toUpperCase()}
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                    <span className="block text-xs font-medium text-[#1f1f1f] leading-snug truncate">
+                                        {authUser?.schoolName || 'School Portal'}
+                                    </span>
+                                    <div className="flex items-center gap-1.5 mt-0.5">
+                                        <span
+                                            className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
+                                                isLiveSession ? 'bg-[#137333]' : 'bg-[#c5221f]'
+                                            }`}
+                                        />
+                                        <span className="text-[11px] font-mono font-medium text-[#444746] truncate">
+                                            {authUser?.schoolCode || authUser?.schoolId || '—'}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
                     {/* Navigation Links */}
-                    <nav className="px-3 py-2 space-y-1">
+                    <nav className="px-3 py-1 space-y-1">
                         {navItems.map((item) => {
                             const isActive =
                                 item.href === '/school'
@@ -227,12 +251,11 @@ export const SchoolAdminShell: React.FC<SchoolAdminShellProps> = ({ children }) 
                                             ? 'bg-[#d3e3fd] text-[#041e49] font-semibold'
                                             : 'text-[#444746] hover:bg-[#e2e7ee]/80 hover:text-[#1f1f1f]'
                                         }`}
-                                    title={isCollapsed ? item.label : undefined}
                                 >
                                     <span className={isActive ? 'text-[#041e49]' : 'text-[#444746]'}>
                                         {item.icon}
                                     </span>
-                                    {!isCollapsed && <span className="truncate">{item.label}</span>}
+                                    <span className="truncate">{item.label}</span>
                                 </Link>
                             );
                         })}
@@ -241,10 +264,7 @@ export const SchoolAdminShell: React.FC<SchoolAdminShellProps> = ({ children }) 
 
                 {/* User Card at bottom */}
                 <div className="p-3 flex-shrink-0">
-                    <div
-                        className={`p-2.5 rounded-2xl bg-white border border-[#e2e7ee] shadow-[0_1px_2px_rgba(60,64,67,0.06)] flex items-center ${isCollapsed ? 'justify-center' : 'justify-between'
-                            }`}
-                    >
+                    <div className="p-2.5 rounded-2xl bg-white border border-[#e2e7ee] shadow-[0_1px_2px_rgba(60,64,67,0.06)] flex items-center justify-between">
                         <div className="flex items-center gap-2.5 truncate">
                             <div className="w-8 h-8 rounded-full bg-[#0b57d0] text-white flex items-center justify-center font-medium text-xs flex-shrink-0">
                                 {(authUser?.fullName || 'SA')
@@ -254,123 +274,51 @@ export const SchoolAdminShell: React.FC<SchoolAdminShellProps> = ({ children }) 
                                     .join('')
                                     .toUpperCase()}
                             </div>
-                            {!isCollapsed && (
-                                <div className="flex flex-col truncate">
-                                    <span className="text-xs font-medium text-[#1f1f1f] truncate">
-                                        {authUser?.fullName || 'School Staff'}
-                                    </span>
-                                    <span className="text-[10px] text-[#444746] truncate">
-                                        {authUser?.role || 'Administrator'}
-                                    </span>
-                                </div>
-                            )}
+                            <div className="flex flex-col truncate">
+                                <span className="text-xs font-medium text-[#1f1f1f] truncate">
+                                    {authUser?.fullName || 'School Staff'}
+                                </span>
+                                <span className="text-[10px] text-[#444746] truncate">
+                                    {authUser?.role || 'Administrator'}
+                                </span>
+                            </div>
                         </div>
 
-                        {!isCollapsed && (
-                            <button
-                                type="button"
-                                aria-label="Log out"
-                                onClick={() => setShowLogoutModal(true)}
-                                title="Log out"
-                                className="p-1.5 text-[#444746] hover:text-[#b3261e] hover:bg-[#fce8e6] rounded-full transition-colors flex-shrink-0"
-                            >
-                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-                                </svg>
-                            </button>
-                        )}
+                        <button
+                            type="button"
+                            aria-label="Log out"
+                            onClick={() => setShowLogoutModal(true)}
+                            title="Log out"
+                            className="p-1.5 text-[#444746] hover:text-[#b3261e] hover:bg-[#fce8e6] rounded-full transition-colors flex-shrink-0"
+                        >
+                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                            </svg>
+                        </button>
                     </div>
                 </div>
             </aside>
 
-            {/* Main Content Area */}
+            {/* Main Content Area (No Top Bar on Desktop) */}
             <div className="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto bg-[#f8fafd] lg:rounded-tl-[28px] lg:border-l lg:border-t lg:border-[#e2e7ee]">
-                {/* Header (Dashboard only on desktop) */}
-                {isDashboard ? (
-                    <header className="h-[72px] bg-[#f8fafd]/90 backdrop-blur-md border-b border-[#e2e7ee] px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20 flex-shrink-0">
-                        {/* Mobile menu + Breadcrumbs */}
-                        <div className="flex items-center gap-2.5 min-w-0">
-                            <button
-                                type="button"
-                                onClick={() => setMobileOpen(true)}
-                                aria-label="Open navigation menu"
-                                className="lg:hidden p-2 rounded-full text-[#444746] hover:bg-[#e2e7ee] hover:text-[#1f1f1f] transition-colors flex-shrink-0"
-                            >
-                                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-                                </svg>
-                            </button>
-                            <div className="flex items-center gap-2 text-sm text-[#444746] truncate">
-                                {breadcrumbs.map((crumb, idx) => (
-                                    <React.Fragment key={crumb}>
-                                        {idx > 0 && <span className="text-[#c4c7c5]">/</span>}
-                                        <span
-                                            className={
-                                                idx === breadcrumbs.length - 1
-                                                    ? 'text-lg font-medium text-[#1f1f1f] tracking-tight'
-                                                    : 'hover:text-[#1f1f1f]'
-                                            }
-                                        >
-                                            {crumb}
-                                        </span>
-                                    </React.Fragment>
-                                ))}
-                            </div>
-                        </div>
-
-                        {/* School Identity & Separate Code in Corner */}
-                        <div className="flex items-center gap-2.5 select-none flex-shrink-0">
-                            <a
-                                href="/login/school"
-                                className={`hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-medium border transition-colors ${
-                                    isLiveSession
-                                        ? 'bg-[#e6f4ea] text-[#137333] border-[#c4eed0]'
-                                        : 'bg-[#fce8e6] text-[#c5221f] border-[#fad2cf]'
-                                }`}
-                            >
-                                <span className={`w-1.5 h-1.5 rounded-full ${isLiveSession ? 'bg-[#137333]' : 'bg-[#c5221f]'}`} />
-                                <span>{isLiveSession ? 'Live DB' : 'Sign In'}</span>
-                            </a>
-
-                            {/* School Code (Separate Chip) */}
-                            <div className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#e2e7ee] rounded-full text-xs font-mono font-medium text-[#444746]">
-                                <span className="w-1.5 h-1.5 rounded-full bg-[#137333]" title="Portal Active" />
-                                <span>{authUser?.schoolId || '—'}</span>
-                            </div>
-
-                            {/* School Profile Card (Logo Vertically Centered + Name & District) */}
-                            <div className="flex items-center gap-2.5 px-3 py-1.5 bg-white border border-[#e2e7ee] rounded-full shadow-[0_1px_2px_rgba(60,64,67,0.06)] hover:border-[#c4c7c5] transition-colors">
-                                <div className="w-8 h-8 rounded-full bg-[#0b57d0] text-white flex items-center justify-center font-medium text-xs flex-shrink-0">
-                                    {(authUser?.schoolName || 'SC').substring(0, 2).toUpperCase()}
-                                </div>
-                                <div className="flex flex-col justify-center">
-                                    <span className="text-xs font-medium text-[#1f1f1f] leading-tight">
-                                        {authUser?.schoolName || 'School Portal'}
-                                    </span>
-                                    <span className="text-[11px] text-[#444746] leading-tight mt-0.5">
-                                        {isLiveSession ? 'Connected' : 'Offline'}
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-                    </header>
-                ) : (
-                    <div className="lg:hidden px-4 pt-3 flex items-center">
-                        <button
-                            type="button"
-                            onClick={() => setMobileOpen(true)}
-                            aria-label="Open navigation menu"
-                            className="p-2 rounded-full text-[#444746] hover:bg-[#e2e7ee] hover:text-[#1f1f1f] transition-colors"
-                        >
-                            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-                            </svg>
-                        </button>
-                    </div>
-                )}
+                <div className="lg:hidden px-4 pt-3 flex items-center">
+                    <button
+                        type="button"
+                        onClick={() => setMobileOpen(true)}
+                        aria-label="Open navigation menu"
+                        className="p-2 rounded-full text-[#444746] hover:bg-[#e2e7ee] hover:text-[#1f1f1f] transition-colors"
+                    >
+                        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+                        </svg>
+                    </button>
+                </div>
 
                 {/* Child Page Content */}
                 <main className="flex-1 p-6 md:p-8 max-w-[1500px] w-full mx-auto">
+                    <div className="mb-3">
+                        <BackButton onClick={() => window.history.back()} />
+                    </div>
                     {children}
                 </main>
             </div>

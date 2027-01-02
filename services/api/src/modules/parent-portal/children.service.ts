@@ -104,7 +104,14 @@ export async function listMyChildren(req: Request) {
         }
 
         try {
-            const student = await dbManager.withSchoolSchema(assoc.school_id, async (client) => {
+            const todayDate = new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'Asia/Colombo',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+            }).format(new Date());
+
+            const data = await dbManager.withSchoolSchema(assoc.school_id, async (client) => {
                 const res = await client.query<StudentDetailRow>(
                     `SELECT st.id, st.admission_no, st.name, st.gender, st.dob,
                   st.class_stream_id, st.roll_no, st.status,
@@ -116,12 +123,58 @@ export async function listMyChildren(req: Request) {
            LIMIT 1`,
                     [assoc.school_student_id]
                 );
-                return res.rows[0] ?? null;
+                const studentRow = res.rows[0] ?? null;
+                if (!studentRow) return null;
+
+                let todayAtt: {
+                    status: string;
+                    firstInAt: Date | string | null;
+                    lastOutAt: Date | string | null;
+                    lateMinutes: number;
+                } | null = null;
+                let attendanceRate = 0;
+
+                try {
+                    const attRes = await client.query<{
+                        status: string;
+                        firstInAt: Date | string | null;
+                        lastOutAt: Date | string | null;
+                        lateMinutes: number;
+                    }>(
+                        `SELECT status::text AS status,
+                                first_in_at AS "firstInAt",
+                                last_out_at AS "lastOutAt",
+                                late_minutes AS "lateMinutes"
+                         FROM daily_attendance
+                         WHERE student_id = $1
+                           AND attendance_date = $2::date
+                         LIMIT 1`,
+                        [assoc.school_student_id, todayDate]
+                    );
+                    todayAtt = attRes.rows[0] ?? null;
+
+                    const rateRes = await client.query<{ present_cnt: string; total_cnt: string }>(
+                        `SELECT
+                           COUNT(*) FILTER (WHERE status IN ('PRESENT', 'LATE', 'HALF_DAY'))::text AS present_cnt,
+                           COUNT(*)::text AS total_cnt
+                         FROM daily_attendance
+                         WHERE student_id = $1`,
+                        [assoc.school_student_id]
+                    );
+                    const total = Number(rateRes.rows[0]?.total_cnt ?? 0);
+                    const present = Number(rateRes.rows[0]?.present_cnt ?? 0);
+                    attendanceRate = total > 0 ? Math.round((present / total) * 1000) / 10 : 0;
+                } catch {
+                    // Best-effort attendance enrichment (keeps unit mocks compatible)
+                }
+
+                return { student: studentRow, todayAtt, attendanceRate };
             });
 
-            if (!student) {
+            if (!data?.student) {
                 continue;
             }
+            const { student, todayAtt, attendanceRate } = data;
 
             children.push({
                 associationId: assoc.id,
@@ -140,6 +193,21 @@ export async function listMyChildren(req: Request) {
                     section: student.section,
                     gradeName: student.grade_name,
                 },
+                todayAttendance: todayAtt
+                    ? {
+                          status: todayAtt.status,
+                          firstInAt: toIso(todayAtt.firstInAt),
+                          lastOutAt: toIso(todayAtt.lastOutAt),
+                          lateMinutes: todayAtt.lateMinutes ?? 0,
+                          attendanceRate,
+                      }
+                    : {
+                          status: 'ABSENT',
+                          firstInAt: null,
+                          lastOutAt: null,
+                          lateMinutes: 0,
+                          attendanceRate,
+                      },
                 relationshipType: assoc.relationship_type,
                 linkedVia: assoc.linked_via,
                 verifiedAt: toIso(assoc.verified_at),

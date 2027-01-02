@@ -5,8 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Stepper, InputField, Button } from '@student-care/shared-ui';
 import { BackButton } from '@/components/BackButton';
+import { PasswordField } from '@/components/PasswordField';
 import { getPlatformToken, platformApiRequest } from '@/lib/api-client';
-import { generateStrongPassword } from '@/lib/password-utils';
 
 interface RegistrationFormData {
     // Step 1: Institutional Details
@@ -62,7 +62,6 @@ export default function RegisterSchoolPage() {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [submitError, setSubmitError] = useState('');
     const [createdSchoolId, setCreatedSchoolId] = useState('');
-    const [showPassword, setShowPassword] = useState(false);
     const [copiedCredentials, setCopiedCredentials] = useState(false);
 
     const steps = [
@@ -236,7 +235,6 @@ export default function RegisterSchoolPage() {
                             onClick={() => {
                                 setFormData(initialForm);
                                 setCurrentStep(1);
-                                setShowPassword(false);
                                 setIsSuccess(false);
                             }}
                             className="w-full sm:w-auto px-6 py-2.5 bg-white border border-[#e2e7ee] text-[#1f1f1f] text-sm font-medium rounded-full hover:bg-[#e2e7ee] transition-colors"
@@ -430,58 +428,20 @@ export default function RegisterSchoolPage() {
                                 value={formData.adminEmail}
                                 onChange={(e) => updateField('adminEmail', e.target.value)}
                                 placeholder="n.senanayake@maliyadeva.edu.lk"
+                                autoComplete="off"
                                 error={errors.adminEmail}
                             />
 
-                            <div className="md:col-span-2 space-y-1.5">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <label
-                                        htmlFor="school-portal-password"
-                                        className="text-xs font-medium text-[#1f1f1f] font-sans"
-                                    >
-                                        School Portal Password *
-                                    </label>
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            updateField('adminPassword', generateStrongPassword());
-                                            setShowPassword(true);
-                                        }}
-                                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#f0f4f9] hover:bg-[#d3e3fd] border border-[#e2e7ee] hover:border-[#c2d7fa] text-[11px] font-medium text-[#0b57d0] transition-colors"
-                                    >
-                                        <span>Suggest Strong Password</span>
-                                    </button>
-                                </div>
-                                <div className="relative">
-                                    <input
-                                        id="school-portal-password"
-                                        type={showPassword ? 'text' : 'password'}
-                                        value={formData.adminPassword}
-                                        onChange={(e) => updateField('adminPassword', e.target.value)}
-                                        placeholder="Minimum 8 characters (or click Suggest Strong Password)"
-                                        className={`w-full h-11 pl-3.5 pr-20 bg-white border rounded-xl text-sm text-[#1f1f1f] placeholder-[#747775] focus:outline-none focus:ring-2 transition-all font-sans ${
-                                            errors.adminPassword
-                                                ? 'border-[#b3261e] focus:border-[#b3261e] focus:ring-[#b3261e]/15'
-                                                : 'border-[#c4c7c5] focus:border-[#0b57d0] focus:ring-[#0b57d0]/15'
-                                        }`}
-                                    />
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowPassword((prev) => !prev)}
-                                        className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-[#444746] hover:text-[#0b57d0]"
-                                    >
-                                        {showPassword ? 'Hide' : 'Show'}
-                                    </button>
-                                </div>
-                                {errors.adminPassword ? (
-                                    <span className="text-xs text-[#b3261e] font-medium block">
-                                        {errors.adminPassword}
-                                    </span>
-                                ) : (
-                                    <span className="text-[11px] text-[#444746] block">
-                                        Activated immediately on school creation. Can be changed anytime from the School Profile.
-                                    </span>
-                                )}
+                            <div className="md:col-span-2">
+                                <PasswordField
+                                    id="school-portal-password"
+                                    label="School Portal Password *"
+                                    value={formData.adminPassword}
+                                    onChange={(val) => updateField('adminPassword', val)}
+                                    placeholder="Minimum 8 characters (or click Suggest Strong Password)"
+                                    error={errors.adminPassword}
+                                    helperText="Activated immediately on school creation. Can be changed anytime from the School Profile."
+                                />
                             </div>
                         </div>
                     </div>

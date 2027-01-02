@@ -101,9 +101,7 @@ function AccountActivationContent() {
         <div className="min-h-screen bg-[#f8fafd] flex flex-col justify-center items-center p-4">
             <div className="w-full max-w-md bg-white rounded-[28px] border border-[#e2e7ee] p-8 shadow-sm space-y-6">
                 <div className="flex flex-col items-center text-center space-y-2">
-                    <div className="w-14 h-14 rounded-2xl bg-white border border-[#e2e7ee] flex items-center justify-center p-1.5 shadow-sm">
-                        <img src="/logo.png" alt="Student Care" className="w-full h-full object-contain" />
-                    </div>
+                    <img src="/logo.png" alt="Student Care" className="w-16 h-16 object-contain" />
                     <h1 className="text-xl font-bold text-[#1f1f1f]">Activate Your Administrator Account</h1>
                     <p className="text-xs text-[#444746]">
                         Enter your invitation token and set your administrator password.

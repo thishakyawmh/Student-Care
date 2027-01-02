@@ -149,11 +149,36 @@ function ManageClassesContent() {
         setLocalClass(urlClass);
     }, [urlDivision, urlGrade, urlClass]);
 
+    const divisionsWithCounts = useMemo(() => {
+        return DIVISIONS.map((div) => {
+            let classCount = 0;
+            let studentCount = 0;
+            for (const g of div.grades) {
+                const list = classDataByGrade[g] || [];
+                classCount += list.length;
+                studentCount += list.reduce((sum, c) => sum + c.studentCount, 0);
+            }
+            return { ...div, classCount, studentCount };
+        });
+    }, [classDataByGrade]);
+
     useEffect(() => {
         if (!getSchoolToken()) return;
-        apiRequest<Array<{ id: string; grade?: string; gradeName?: string; gradeLevel?: number; section: string; room?: string; classTeacher?: string; totalStudents?: number; status?: string }>>(
-            '/api/v1/academics/classes'
-        )
+        apiRequest<
+            Array<{
+                id: string;
+                grade?: string;
+                gradeName?: string;
+                gradeLevel?: number;
+                section: string;
+                room?: string;
+                classTeacher?: string;
+                classTeacherName?: string | null;
+                studentCount?: number;
+                totalStudents?: number;
+                status?: string;
+            }>
+        >('/api/v1/academics/classes')
             .then((rows) => {
                 if (!Array.isArray(rows)) return;
                 const grouped: Record<number, ClassroomItem[]> = {};
@@ -168,8 +193,8 @@ function ManageClassesContent() {
                         grade: `Grade ${formatGrade(gNum)}`,
                         section: r.section,
                         room: r.room || 'Assigned Room',
-                        classTeacher: r.classTeacher || 'Assigned Teacher',
-                        studentCount: r.totalStudents ?? 0,
+                        classTeacher: r.classTeacherName || r.classTeacher || 'Assigned Teacher',
+                        studentCount: r.studentCount ?? r.totalStudents ?? 0,
                         status: r.status || 'ACTIVE',
                     };
                     grouped[gNum] = [...(grouped[gNum] || []), cls];
@@ -532,7 +557,7 @@ function ManageClassesContent() {
             {/* ========================================================================= */}
             {!activeDivisionData && (
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                    {DIVISIONS.map((div) => (
+                    {divisionsWithCounts.map((div) => (
                         <Link
                             key={div.id}
                             href={`/school/academics?division=${div.id}`}
@@ -569,7 +594,7 @@ function ManageClassesContent() {
                             <div className="pt-4 mt-6 border-t border-[#eff3f8] flex items-center justify-between">
                                 <div className="text-xs text-[#444746]">
                                     <strong className="text-[#1f1f1f] font-medium">{div.grades.length} Grades</strong> •{' '}
-                                    {div.classCount} Classes
+                                    {div.classCount} Classes • {div.studentCount} Students
                                 </div>
                                 <span className="text-xs font-medium text-[#041e49] bg-[#d3e3fd]/60 group-hover:bg-[#d3e3fd] px-3 py-1 rounded-full flex items-center gap-1 transition-colors">
                                     <span>View Grades</span>
@@ -587,7 +612,8 @@ function ManageClassesContent() {
             {activeDivisionData && !activeGradeNum && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                     {activeDivisionData.grades.map((grade) => {
-                        const classCount = grade >= 12 ? 4 : 6;
+                        const gradeClasses = classDataByGrade[grade] || [];
+                        const gradeStudentCount = gradeClasses.reduce((sum, c) => sum + c.studentCount, 0);
                         const formattedGrade = formatGrade(grade);
 
                         return (
@@ -617,8 +643,10 @@ function ManageClassesContent() {
 
                                 <div className="pt-4 mt-6 border-t border-[#eff3f8] flex items-center justify-between text-xs">
                                     <div className="text-[#444746]">
-                                        <strong className="text-[#1f1f1f] font-medium">{classCount} Classes</strong> •{' '}
-                                        {classCount * 40} Students
+                                        <strong className="text-[#1f1f1f] font-medium">
+                                            {gradeClasses.length} Classes
+                                        </strong>{' '}
+                                        • {gradeStudentCount} Students
                                     </div>
                                     <span className="text-xs font-medium text-[#041e49] bg-[#d3e3fd]/60 group-hover:bg-[#d3e3fd] px-3 py-1 rounded-full flex items-center gap-1 transition-colors">
                                         <span>Manage Classes</span>
